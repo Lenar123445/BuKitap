@@ -3,10 +3,10 @@ SHELL := /bin/bash
 PYTHON := .venv/bin/python
 PORT ?= 8001
 
-.PHONY: help start stop restart status health logs logs-ai ai-start ai-stop ai-restart models chat dev test seed seed-dictionary seed-levels seed-download seed-corpus seed-stats backup
+.PHONY: help start stop restart status health logs logs-ai ai-start ai-stop ai-restart models chat dev test seed seed-dictionary seed-levels seed-download seed-corpus seed-stats backup rescue
 
 help:
-	@printf '%s\n' 'make start/restart/stop — приложение как служба' 'make status/health/logs — состояние, проверка, логи' 'make ai-start/ai-stop/ai-restart/logs-ai/models/chat — Ollama и модель' 'make dev [PORT=8001] — разработка с autoreload' 'make seed — офлайн-сиды словаря и частот; make seed-corpus — пересчёт скачанного корпуса' 'make seed-download/seed-stats — загрузка корпуса / статистика БД' 'make test/backup — тесты / резервная копия SQLite'
+	@printf '%s\n' 'make start/restart/stop — приложение как служба' 'make status/health/logs — состояние, проверка, логи' 'make ai-start/ai-stop/ai-restart/logs-ai/models/chat — Ollama и модель' 'make dev [PORT=8001] — разработка с autoreload' 'make seed — офлайн-сиды словаря и частот; make seed-corpus — пересчёт скачанного корпуса' 'make seed-download/seed-stats — загрузка корпуса / статистика БД' 'make test/backup — тесты / резервная копия SQLite' 'make rescue — архив кода, БД, OCR и морфологии для запасного запуска'
 
 start restart stop status health logs ai-start ai-stop ai-restart logs-ai:
 	@bash scripts/service.sh $@
@@ -47,3 +47,6 @@ seed-stats:
 
 backup:
 	@$(PYTHON) scripts/backup_db.py
+
+rescue:
+	@$(PYTHON) scripts/rescue_bundle.py

@@ -12,4 +12,11 @@ $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName 'KITAPBU-WSL-SSH' -Action $action -Trigger @($logon,$refresh) -Principal $principal -Settings $settings -Description 'Start WSL SSH and refresh TCP 2222 forwarding when the WSL address changes.' -Force | Out-Null
 & $script
+# A Windows-owned wsl.exe session keeps the distro alive after all terminals close.
+# systemd services alone do not guarantee the lifetime of a WSL instance.
+$keepAliveAction = New-ScheduledTaskAction -Execute 'wsl.exe' -Argument '-d Ubuntu-24.04 --exec /bin/sleep infinity'
+$keepAliveSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'KITAPBU-WSL-KeepAlive' -Action $keepAliveAction -Trigger @($logon,$refresh) -Principal $principal -Settings $keepAliveSettings -Description 'Keep a Windows-owned WSL session alive while the Windows user is logged in.' -Force | Out-Null
+Start-ScheduledTask -TaskName 'KITAPBU-WSL-KeepAlive'
 Write-Output 'Installed KITAPBU-WSL-SSH: on Windows logon and every 5 minutes while logged in.'
+Write-Output 'Started KITAPBU-WSL-KeepAlive: WSL lifetime is independent of open terminal windows.'
