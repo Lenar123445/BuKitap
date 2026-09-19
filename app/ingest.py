@@ -51,13 +51,22 @@ def status() -> dict:
             pass
     language = getattr(settings, "tesseract_lang", "tat_cyrl")
     available = bool(executable and language == "tat_cyrl" and language in languages)
-    return {"available": available, "language": language, "languages": languages}
+    from app.ocr import configured
+    return {"available": configured() if settings.ocr_provider == "yandex" else available,
+            "provider": settings.ocr_provider, "language": language, "languages": languages,
+            "tesseract_available": available, "yandex_configured": configured()}
 
 
-def _ocr(image) -> str:
+def _ocr(image, provider=None) -> str:
+    provider = provider or settings.ocr_provider
+    if provider == "yandex":
+        from app.ocr import recognize
+        return recognize(image)
+    if provider != "tesseract":
+        raise ValueError("Выберите распознавание на компьютере или Яндекс OCR.")
     if image.width * image.height > MAX_IMAGE_PIXELS:
         raise ValueError("Изображение слишком большое. Уменьшите его до 24 мегапикселей.")
-    if not status()["available"]:
+    if not status()["tesseract_available"]:
         raise ValueError("Распознавание фото пока недоступно: нужен OCR для татарской кириллицы. Загрузите TXT или PDF с текстовым слоем.")
     from PIL import ImageOps
 
@@ -101,7 +110,7 @@ def _text_pages(content: bytes) -> list[str]:
     return pages
 
 
-def _pdf_pages(content: bytes) -> list[str]:
+def _pdf_pages(content: bytes, provider=None) -> list[str]:
     try:
         import pdfplumber
     except ImportError as exc:
@@ -117,7 +126,7 @@ def _pdf_pages(content: bytes) -> list[str]:
                     # Bound raster allocation before asking the PDF renderer.
                     if page.width * page.height * (180 / 72) ** 2 > MAX_IMAGE_PIXELS:
                         raise ValueError("Размер страницы PDF слишком большой для распознавания.")
-                    text = _ocr(page.to_image(resolution=180).original)
+                    text = _ocr(page.to_image(resolution=180).original, provider)
                 pages.append(text.strip())
                 if len(text) > MAX_PAGE_CHARS or sum(map(len, pages)) > MAX_TEXT_CHARS:
                     raise ValueError("В PDF слишком много текста. Разделите документ на несколько файлов.")
@@ -128,7 +137,7 @@ def _pdf_pages(content: bytes) -> list[str]:
     return pages
 
 
-def _image_pages(content: bytes) -> list[str]:
+def _image_pages(content: bytes, provider=None) -> list[str]:
     try:
         from PIL import Image, UnidentifiedImageError
     except ImportError as exc:
@@ -141,7 +150,7 @@ def _image_pages(content: bytes) -> list[str]:
             pages = []
             for index in range(count):
                 image.seek(index)
-                pages.append(_ocr(image))
+                pages.append(_ocr(image, provider))
                 if sum(map(len, pages)) > MAX_TEXT_CHARS:
                     raise ValueError("В изображениях слишком много текста. Разделите документ на несколько файлов.")
             return pages
@@ -149,7 +158,7 @@ def _image_pages(content: bytes) -> list[str]:
         raise ValueError("Не удалось прочитать изображение. Попробуйте JPG или PNG меньшего размера.") from exc
 
 
-def extract_pages(filename: str, content: bytes) -> list[str]:
+def extract_pages(filename: str, content: bytes, ocr_provider=None) -> list[str]:
     limit = int(getattr(settings, "max_upload_mb", 20))
     if not content:
         raise ValueError("Файл пустой.")
@@ -159,9 +168,9 @@ def extract_pages(filename: str, content: bytes) -> list[str]:
     if extension == ".txt":
         pages = _text_pages(content)
     elif extension == ".pdf":
-        pages = _pdf_pages(content)
+        pages = _pdf_pages(content, ocr_provider)
     elif extension in IMAGE_EXTENSIONS:
-        pages = _image_pages(content)
+        pages = _image_pages(content, ocr_provider)
     else:
         raise ValueError("Поддерживаются PDF, TXT и изображения JPG, PNG, WebP, TIFF или BMP.")
     if not pages or not any(page.strip() for page in pages):

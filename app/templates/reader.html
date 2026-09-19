@@ -54,10 +54,13 @@
     <div class="reading-bottom">
       <p class="reading-legend"><span class="legend-word">Подчёркнутые слова</span> — чуть сложнее. Нажмите, чтобы
         понять.</p>
-      <nav class="page-navigation" aria-label="Страницы истории"><button class="btn btn-outline" id="previous-page"
-          type="button"><span aria-hidden="true">←</span> Назад</button><span id="bottom-counter">{{ page_no }} / {{
-          document.page_count }}</span><button class="btn btn-accent" id="next-page" type="button">Дальше <span
-            aria-hidden="true">→</span></button></nav>
+      <nav class="page-navigation" aria-label="Страницы истории">
+        <div class="page-position"><button class="btn btn-outline" id="previous-page" type="button"><span aria-hidden="true">←</span> Назад</button>
+          <form id="page-jump-form" class="page-jump"><label for="page-jump">Страница</label><input id="page-jump" name="page" type="number" inputmode="numeric" min="1" max="{{ document.page_count }}" value="{{ page_no }}" required aria-label="Номер страницы"><span aria-hidden="true">из {{ document.page_count }}</span><button class="icon-btn" type="submit" aria-label="Перейти к странице">↗</button></form>
+          <span id="bottom-counter" class="visually-hidden" aria-live="polite">{{ page_no }} / {{ document.page_count }}</span>
+        </div>
+        <div class="next-page-actions"><button class="btn btn-accent" id="next-page" type="button">Далее с вопросами →</button><button class="btn btn-text" id="next-page-direct" type="button">Далее без вопросов →</button></div>
+      </nav>
       <p class="reading-footer-note">Не спешите. Каждая понятная строчка — уже шаг вперёд.</p>
     </div>
   </div>

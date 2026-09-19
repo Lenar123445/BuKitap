@@ -1,0 +1,129 @@
+"""Russian presentation must retain private answers and Tatar source grounding."""
+
+import copy
+import json
+
+import pytest
+
+from app import quiz
+from app.config import settings
+from app.db import get_db, init_db
+from app.demo import seed_demo
+
+
+@pytest.fixture
+def russian_question(monkeypatch):
+    # The translation is grounded independently by the application's dictionary.
+    monkeypatch.setattr(quiz, "embedding_vectors", lambda _: [
+        [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.], [1., 0., 0., 0.]])
+    return {
+        "axis": "concrete", "prompt": "Что взяла Амина?", "correct_id": "a",
+        "options": [{"id": key, "text": text} for key, text in zip("abcd", ["Книга", "Яблоко", "Дом", "Вода"])],
+        "explanation": "Амина взяла книгу.", "evidence_quote": "Әминә китап алды.", "answer_quote": "китап",
+    }
+
+
+def page():
+    return {"text": "Әминә китап алды. Ул укый.", "tokens": [
+        {"surface": "китап", "lemma": "китап", "translation_ru": "книга", "unknown": False, "ambiguous": False}]}
+
+
+def test_russian_answer_is_grounded_in_tatar_quote_and_dictionary(russian_question):
+    result = quiz.validate_question(russian_question, page())
+    assert result and result["correct_id"] == "a"
+    assert "Әминә китап алды." in result["explanation"]
+    assert {option["text"] for option in result["options"]} == {"Книга", "Яблоко", "Дом", "Вода"}
+    assert "Книга" not in page()["text"]
+    public = quiz.public_questions([{**result, "evidence_quote": "private", "answer_quote": "private"}])[0]
+    assert set(public) == {"axis", "prompt", "options"}
+
+
+@pytest.mark.parametrize("change", [
+    {"evidence_quote": "Әминә алма алды."},  # Fabricated source sentence.
+    {"answer_quote": "Ул"},  # In the page, but not the cited sentence.
+    {"answer_quote": "кит"},  # A substring is not a complete source word.
+    {"correct_id": "b"},  # Valid source quotation cannot justify the wrong translation.
+    {"prompt": "Әминә нәрсә алды?"},
+    {"explanation": "Әминә китап алды."},
+    {"evidence_quote": ""},
+])
+def test_bad_evidence_wrong_answer_and_wrong_language_are_rejected(russian_question, change):
+    candidate = {**russian_question, **change}
+    assert quiz.validate_question(candidate, page()) is None
+
+
+def test_opaque_or_duplicate_option_ids_are_not_accepted(russian_question):
+    candidate = copy.deepcopy(russian_question)
+    candidate["options"][-1]["id"] = "other"
+    assert quiz.validate_question(candidate, page()) is None
+
+
+def test_russian_gist_requires_source_support_and_a_distinct_correct_answer(russian_question, monkeypatch):
+    candidate = {**russian_question, "axis": "gist", "answer_quote": "", "prompt": "О чём этот отрывок?"}
+    assert quiz.validate_question(candidate, page()) is not None
+    monkeypatch.setattr(quiz, "embedding_vectors", lambda _: [
+        [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.], [.1, .9, 0., 0.]])
+    assert quiz.validate_question(candidate, page()) is None
+
+
+def test_missing_embeddings_leave_only_trusted_fixture_and_grammar_questions(russian_question, monkeypatch):
+    monkeypatch.setattr(quiz, "embedding_vectors", lambda _: None)
+    assert quiz.validate_question(russian_question, page()) is None
+
+
+@pytest.fixture
+def seeded(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "db_path", tmp_path / "quiz.db")
+    init_db()
+    seed_demo()
+
+
+def test_fixture_migration_keeps_answer_history_and_old_model_questions(seeded):
+    with get_db() as conn:
+        before = [dict(row) for row in conn.execute("SELECT * FROM quiz_questions ORDER BY id")]
+        first = before[0]
+        conn.execute("DELETE FROM app_meta WHERE key='demo_russian_v2'")
+        conn.execute("UPDATE quiz_questions SET language='tt',prompt='Иске сорау'")
+        conn.execute("INSERT INTO users(id,login,pw_hash) VALUES(1,'migration-reader','unused')")
+        conn.execute("INSERT INTO reading_sessions(id,user_id,doc_id) VALUES(1,1,?)", (first["doc_id"],))
+        conn.execute("""INSERT INTO quiz_answers(question_id,user_id,session_id,chosen_id,is_correct)
+            VALUES(?,1,1,?,1)""", (first["id"], first["correct_id"]))
+        old_id = conn.execute("""INSERT INTO quiz_questions(doc_id,page_no,axis,prompt,options,correct_id,generated_by,language)
+            VALUES(1,1,'grammar','Иске сорау','[]','a','rules','tt')""").lastrowid
+    seed_demo()
+    with get_db() as conn:
+        after = [dict(row) for row in conn.execute("SELECT * FROM quiz_questions WHERE generated_by='fixture' ORDER BY id")]
+        assert [row["id"] for row in after] == [row["id"] for row in before]
+        assert [row["correct_id"] for row in after] == [row["correct_id"] for row in before]
+        assert all(row["language"] == "ru" and row["prompt"] != "Иске сорау" for row in after)
+        answer = dict(conn.execute("SELECT * FROM quiz_answers").fetchone())
+        assert answer["question_id"] == first["id"] and answer["is_correct"] == 1
+        assert conn.execute("SELECT language FROM quiz_questions WHERE id=?", (old_id,)).fetchone()[0] == "tt"
+    assert old_id not in {question["id"] for question in quiz.load_questions(1, 1)}
+
+
+def test_seed_does_not_override_admin_moderation_on_restart(seeded):
+    with get_db() as conn:
+        conn.execute("UPDATE documents SET content_rating='unreviewed' WHERE id=1")
+    seed_demo()
+    with get_db() as conn:
+        assert conn.execute("SELECT content_rating FROM documents WHERE id=1").fetchone()[0] == "unreviewed"
+
+
+def test_modified_demo_is_not_automatically_marked_safe_during_migration(seeded):
+    with get_db() as conn:
+        conn.execute("DELETE FROM app_meta WHERE key='demo_russian_v2'")
+        conn.execute("UPDATE documents SET content_rating='unreviewed' WHERE id=1")
+        conn.execute("UPDATE pages SET raw_text='Changed by operator' WHERE doc_id=1 AND page_no=1")
+    seed_demo()
+    with get_db() as conn:
+        assert conn.execute("SELECT content_rating FROM documents WHERE id=1").fetchone()[0] == "unreviewed"
+
+
+def test_bundled_comprehension_questions_are_russian(seeded):
+    with get_db() as conn:
+        questions = conn.execute("SELECT prompt,options,language FROM quiz_questions WHERE generated_by='fixture'").fetchall()
+    assert len(questions) == 14
+    for question in questions:
+        assert question["language"] == "ru" and quiz._russian_text(question["prompt"])
+        assert all(quiz._russian_text(option["text"]) for option in json.loads(question["options"]))

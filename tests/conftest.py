@@ -15,6 +15,8 @@ from app.llm import factory
 def _no_cloud_credentials(monkeypatch):
     monkeypatch.setattr(settings, "ai_token_active", False)
     monkeypatch.setattr(settings, "ai_api_token", "")
+    monkeypatch.setattr(settings, "morph_provider", "apertium")
+    monkeypatch.setattr(settings, "ocr_provider", "tesseract")
     factory._provider = None
     factory._provider_key = None
     yield
@@ -30,3 +32,6 @@ def _no_real_network(monkeypatch):
         raise AssertionError(f"test attempted a real network call: {request.url}")
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refuse)
+    def refuse_sync(self, request):
+        raise AssertionError(f"test attempted a real network call: {request.url}")
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse_sync)

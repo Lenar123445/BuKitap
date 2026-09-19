@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Создать аккаунт' if mode == 'register' else 'Войти' }} — KITAPBU{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/accounts.css">{% endblock %}
 {% block content %}
 <div class="auth-layout page-shell">
     <section class="auth-aside"><span class="eyebrow">Каждая история — шаг вперёд</span>
@@ -19,7 +20,24 @@
                 for="password">Пароль</label><input class="form-control" type="password" id="password" name="password"
                 required minlength="8" maxlength="256"
                 autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}"
-                placeholder="{{ 'Не менее 8 символов' if mode == 'register' else 'Ваш пароль' }}">{% if error %}<p
+                placeholder="{{ 'Не менее 8 символов' if mode == 'register' else 'Ваш пароль' }}">
+            {% if mode == 'register' %}
+            <fieldset class="account-fieldset"><legend>Ваш татарский</legend>
+                <label class="account-choice"><input type="radio" name="placement_mode" value="test" checked> Не знаю уровень — пройти короткий тест</label>
+                <label class="account-choice"><input type="radio" name="placement_mode" value="manual"> Знаю свой уровень — укажу сам</label>
+                <label class="field-label" for="register-level">Уровень, если указываете сами</label>
+                <select class="form-control" name="level" id="register-level">
+                    {% for level in ['A1','A2','B1','B2','C1','C2'] %}<option value="{{ level }}" {% if level == 'A2' %}selected{% endif %}>{{ level }}{{ ' — начинающий' if level == 'A1' else ' — продвинутый' if level == 'C2' else '' }}</option>{% endfor %}
+                </select><p class="muted account-help">Уровень можно изменить в профиле в любой момент.</p>
+            </fieldset>
+            <label class="field-label" for="register-audience">Кому подбираем чтение</label>
+            <select class="form-control" id="register-audience" name="audience">
+                <option value="children">Для детей — только проверенные истории</option>
+                <option value="adults" selected>Для взрослых</option>
+                <option value="seniors">Для старшего возраста</option>
+            </select>
+            {% endif %}
+            {% if error %}<p
                 class="form-error" role="alert">{{ error }}</p>{% endif %}<button
                 class="btn btn-accent w-100 auth-submit" type="submit">{{ 'Создать аккаунт' if mode == 'register' else
                 'Войти' }} <span aria-hidden="true">↗</span></button></form>

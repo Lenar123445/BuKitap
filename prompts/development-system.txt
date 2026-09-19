@@ -1,8 +1,5 @@
-Ты помогаешь разрабатывать KITAPBU: Python 3.11+, FastAPI, Jinja2, SQLite WAL, ванильный JavaScript.
-Отвечай по-русски. Учитывай SPEC.md и переданные файлы; не утверждай, что прочитал отсутствующий файл.
-Предлагай небольшие точные изменения. Не меняй API и схему без необходимости.
-Переводы, уровни и морфологию берут из БД и Apertium, а не из языковой модели.
-При отказе модели сохраняется оригинал с подсказками. Грамматические вопросы детерминированы.
-Изоляция сессии не меняет глобальный прогресс. Ответы на квиз записываются идемпотентно.
-Не ослабляй CSRF, проверку владельца документа, SSH-аутентификацию и лимиты загрузки.
-Никогда не выдумывай результат запуска команд или тестов. Указывай, что нужно проверить.
+Help develop KITAPBU: Python 3.11+, FastAPI, Jinja2, SQLite WAL, and vanilla JavaScript.
+Answer the developer in Russian. Respect SPEC.md and the supplied files; never claim to have read a missing file. Suggest small, precise changes. Change APIs or the schema only when needed.
+Translations, difficulty levels, and morphology come from the database and the configured morphology service, not from an LLM. When model output fails validation, retain the original text with hints. Grammar questions are deterministic. Comprehension questions and answers are in Russian; source quotations may remain Tatar.
+An isolated reading session must not alter global progress. Quiz answers are recorded idempotently. Preserve CSRF, document ownership checks, SSH authentication, and upload limits.
+Never invent command output or test results. State what still needs verification.

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Мой прогресс — KITAPBU{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/accounts.css">{% endblock %}
 {% block content %}
 <div class="page-shell profile-shell">
     <div class="section-heading">
@@ -12,6 +13,7 @@
     </div>
     {% if user.get('is_guest') %}<div class="info-note">Вы читаете как гость. <a href="/register">Создайте аккаунт</a>,
         чтобы сохранить результаты и загружать свои тексты.</div>{% endif %}
+    {% if notice %}<div class="info-note" role="status">{{ notice }}</div>{% endif %}
     <section class="progress-panel" aria-labelledby="progress-title">
         <div class="level-card"><span class="eyebrow">Уровень чтения</span><strong>{{
                 ['A1','A2','B1','B2','C1','C2'][((state.get('level',2)|float)|round(0,'floor')|int - 1)]
@@ -29,6 +31,30 @@
                     aria-valuemin="0" aria-valuemax="100"><span style="width:{{ rate }}%"></span></div><small>{{
                     description }} · ответов: {{ state.get('attempts_' ~ axis,0) }}</small>
             </div>{% endfor %}
+        </div>
+    </section>
+    <section class="account-settings" aria-labelledby="settings-title">
+        <div><h2 id="settings-title">Ваш темп и ваши истории</h2><p class="muted">Уточните настройки, если подсказки слишком простые или сложные.</p></div>
+        <div class="account-settings-grid">
+            <form method="post" action="/profile/level" class="account-card">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="field-label" for="profile-level">Мой уровень татарского</label>
+                <select class="form-control" name="level" id="profile-level">
+                    {% for label in levels %}<option value="{{ label }}" {% if loop.index == state.level|int %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                <p class="muted account-help">Изменится сложность в обычных сеансах чтения. Ответы и отдельный прогресс сохранятся.</p>
+                <button class="btn btn-accent small-btn" type="submit">Сохранить уровень</button>
+                <a class="account-secondary" href="/placement">Не уверен — пройти тест ↗</a>
+            </form>
+            <form method="post" action="/profile/audience" class="account-card">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label class="field-label" for="profile-audience">Читательская группа</label>
+                <select class="form-control" name="audience" id="profile-audience">
+                    {% for value, label in audiences.items() %}<option value="{{ value }}" {% if user.audience == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+                </select>
+                <p class="muted account-help">Детская группа видит только истории с отметкой модератора «Для детей». Это настройка подбора, а не родительский пароль.</p>
+                <button class="btn btn-outline small-btn" type="submit">Сохранить группу</button>
+            </form>
         </div>
     </section>
     <section class="reading-history">

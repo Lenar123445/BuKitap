@@ -21,7 +21,7 @@ def main():
         for attempt in range(args.repeats):
             body = {"model": args.model, "think": False, "stream": False, "keep_alive": "30m",
                 "messages": [{"role": "system", "content": (ROOT / "prompts/simplify-system.txt").read_text()},
-                             {"role": "user", "content": "ЗАПРЕЩЁННЫЕ: гаять\nЗАМЕНЫ: гаять → бик\nТЕКСТ: Бу гаять зур китап. Әминә аны китапханәдән алды."}],
+                             {"role": "user", "content": "Forbidden lemmas: гаять\nAllowed substitutions: гаять -> бик\nSource: Бу гаять зур китап. Әминә аны китапханәдән алды."}],
                 "options": {"num_ctx": 4096, "num_gpu": layers, "num_thread": 8, "num_batch": 128,
                             "num_predict": 128, "temperature": 0, "seed": 42}}
             start = time.perf_counter()
