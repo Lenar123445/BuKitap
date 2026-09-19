@@ -64,6 +64,14 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS app_meta (
                 key TEXT PRIMARY KEY, value TEXT NOT NULL
             ) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS help_events (
+                id INTEGER PRIMARY KEY,
+                session_id INTEGER NOT NULL REFERENCES reading_sessions(id) ON DELETE CASCADE,
+                page_no INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                ts INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_help_session_page ON help_events(session_id, page_no);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_once
                 ON quiz_answers(session_id, question_id);
             CREATE INDEX IF NOT EXISTS idx_lexicon_simple ON lexicon(simple_word_id);

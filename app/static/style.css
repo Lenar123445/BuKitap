@@ -3254,3 +3254,16 @@ p {
         padding-left: 14px
     }
 }
+
+/* The page counter in the top line doubles as the way in to the page-jump field. */
+.page-counter-jump {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    color: inherit;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}

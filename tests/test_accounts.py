@@ -26,15 +26,9 @@ def token(client, path="/"):
 
 def register(client, **data):
     return client.post("/auth/register", data={"csrf_token": token(client), "login": "account-reader",
-                       "password": "test-password123", "placement_mode": "manual", "level": "A2", **data},
+                       "password": "test-password123", "placement_mode": "manual", "level": "A2",
+                       "birth_year": "1995", **data},
                        follow_redirects=False)
-
-
-def make_admin(client):
-    register(client)
-    with get_db() as conn:
-        conn.execute("UPDATE users SET is_admin=1 WHERE login='account-reader'")
-        return conn.execute("SELECT id FROM users WHERE login='account-reader'").fetchone()[0]
 
 
 def test_registration_applies_known_level_without_privilege_escalation(client):
@@ -44,9 +38,39 @@ def test_registration_applies_known_level_without_privilege_escalation(client):
     with get_db() as conn:
         user = conn.execute("SELECT * FROM users WHERE login='account-reader'").fetchone()
         assert user["placement_completed"] == 1 and user["audience"] == "seniors" and user["is_admin"] == 0
+        assert user["birth_year"] == 1995
         assert conn.execute("SELECT level FROM user_state WHERE user_id=?", (user["id"],)).fetchone()[0] == 4
         assert conn.execute("SELECT level FROM reading_sessions WHERE user_id=?", (user["id"],)).fetchone()[0] == 4
-    assert client.get("/admin").status_code == 403
+    # There is no web admin any more; moderation is a CLI (scripts/admin.py).
+    assert client.get("/admin").status_code == 404
+
+
+def test_registration_requires_a_plausible_birth_year(client):
+    for bad in ("", "abc", "1899", "2999"):
+        response = register(client, birth_year=bad)
+        assert response.status_code == 400 and "рождения" in response.text
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users WHERE is_guest=0").fetchone()[0] == 0
+
+
+def test_mature_texts_stay_hidden_from_minors_and_guests_and_the_year_cannot_change(client):
+    with get_db() as conn:
+        conn.execute("UPDATE documents SET content_rating='mature' WHERE id=1")
+        title = conn.execute("SELECT title FROM documents WHERE id=1").fetchone()[0]
+    assert client.get("/read/1").status_code == 404
+    assert title not in client.get("/").text
+    import time
+    register(client, birth_year=str(time.gmtime().tm_year - 15))
+    assert client.get("/read/1").status_code == 404
+    assert title not in client.get("/").text
+    csrf = token(client, "/profile")
+    for url in ("/profile/level", "/profile/audience"):
+        client.post(url, data={"csrf_token": csrf, "level": "B1", "audience": "adults", "birth_year": "1980"})
+    with get_db() as conn:
+        assert conn.execute("SELECT birth_year FROM users WHERE is_guest=0").fetchone()[0] == time.gmtime().tm_year - 15
+        conn.execute("UPDATE users SET birth_year=1980 WHERE is_guest=0")
+    assert client.get("/read/1").status_code == 200
+    assert title in client.get("/").text
 
 
 def test_unknown_level_registration_uses_server_graded_test(client):
@@ -95,48 +119,20 @@ def test_profile_audience_persists_and_invalid_group_is_rejected(client):
     assert client.post("/profile/audience", data={"csrf_token": csrf, "audience": "admin"}).status_code == 422
 
 
-def test_admin_denies_guests_and_non_admins_on_every_mutation(client):
-    csrf = token(client, "/profile")
-    assert client.get("/admin").status_code == 403
-    assert client.get("/admin/documents/1").status_code == 403
-    register(client)
-    csrf = token(client)
-    for url in ("/admin/documents/1/moderation", "/admin/users/1/role", "/admin/lexicon"):
-        assert client.post(url, data={"csrf_token": csrf}).status_code == 403
-
-
-def test_admin_moderation_role_changes_are_csrf_protected_and_audited(client):
-    user_id = make_admin(client)
-    page = client.get("/admin")
-    assert page.status_code == 200 and "Администрирование" in page.text
-    assert "pw_hash" not in page.text and "test-password123" not in page.text
-    csrf = token(client, "/admin")
-    assert client.post("/admin/documents/1/moderation", data={"audience": "children", "content_rating": "safe"}).status_code == 403
-    result = client.post("/admin/documents/1/moderation", data={"csrf_token": csrf, "audience": "children", "content_rating": "safe"})
-    assert result.status_code == 200
+def test_moderation_cli_marks_a_text_and_refuses_a_mature_children_text(client, tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parents[1] / "scripts" / "admin.py"
+    env = {"DB_PATH": str(settings.db_path), "LLM_PROVIDER": "mock", "EMBEDDINGS_ENABLED": "false",
+           "AI_TOKEN_ACTIVE": "false", "AI_API_TOKEN": "", "SECRET_KEY": "test", "PATH": "/usr/bin:/bin"}
+    ok = subprocess.run([sys.executable, str(script), "mark", "1", "--rating", "mature"], env=env, capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stderr
     with get_db() as conn:
-        document = conn.execute("SELECT audience,content_rating FROM documents WHERE id=1").fetchone()
-        assert tuple(document) == ("children", "safe")
-        assert conn.execute("SELECT COUNT(*) FROM admin_events WHERE action='document_moderation'").fetchone()[0] == 1
-    assert client.post(f"/admin/users/{user_id}/role", data={"csrf_token": csrf, "is_admin": "0"}).status_code == 409
-    assert client.get("/admin/documents/1").status_code == 200
-    assert client.get("/admin/documents/1?page=999").status_code == 404
-
-
-def test_admin_can_review_levels_and_only_link_simpler_same_pos_words(client):
-    make_admin(client)
-    csrf = token(client, "/admin")
-    with get_db() as conn:
-        conn.execute("INSERT INTO lexicon(lemma,pos,level,source) VALUES('катлаулысынау','n',5,'test')")
-        simple_id = conn.execute("INSERT INTO simple_words(lemma,pos,level) VALUES('гадисынау','n',1)").lastrowid
-        bad_id = conn.execute("INSERT INTO simple_words(lemma,pos,level) VALUES('ялгышсынау','v',1)").lastrowid
-    data = {"csrf_token": csrf, "lemma": "катлаулысынау", "pos": "n", "level": "C1",
-            "simple_word_id": str(simple_id), "mapping_status": "approved", "mapping_relation": "synonym"}
-    assert client.post("/admin/lexicon", data=data).status_code == 200
-    with get_db() as conn:
-        word = conn.execute("SELECT * FROM lexicon WHERE lemma='катлаулысынау'").fetchone()
-        assert word["simple_word_id"] == simple_id and word["mapping_status"] == "approved"
-        assert word["level_reviewed"] == 1 and word["level_source"] == "manual" and word["source"] == "test"
-    assert client.get("/admin?q=катлаулысынау").status_code == 200
-    assert client.post("/admin/lexicon", data={**data, "simple_word_id": str(bad_id)}).status_code == 422
-    assert client.post("/admin/lexicon", data={**data, "level": "A1"}).status_code == 422
+        assert conn.execute("SELECT content_rating FROM documents WHERE id=1").fetchone()[0] == "mature"
+        assert conn.execute("SELECT COUNT(*) FROM admin_events WHERE action='cli_document_moderation'").fetchone()[0] == 1
+    bad = subprocess.run([sys.executable, str(script), "mark", "1", "--rating", "mature", "--audience", "children"],
+                         env=env, capture_output=True, text=True)
+    assert bad.returncode != 0 and "детской" in bad.stderr
+    listing = subprocess.run([sys.executable, str(script), "list", "--all"], env=env, capture_output=True, text=True)
+    assert listing.returncode == 0 and "mature" in listing.stdout

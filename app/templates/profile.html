@@ -16,7 +16,7 @@
     {% if notice %}<div class="info-note" role="status">{{ notice }}</div>{% endif %}
     <section class="progress-panel" aria-labelledby="progress-title">
         <div class="level-card"><span class="eyebrow">Уровень чтения</span><strong>{{
-                ['A1','A2','B1','B2','C1','C2'][((state.get('level',2)|float)|round(0,'floor')|int - 1)]
+                ['A1','A2','B1','B2','C1','C2'][((state.get('level',2)|float)|round|int - 1)]
                 }}</strong><span>Ориентир, а не оценка</span>
             <p>Небольшие шаги сегодня.<br>Больше понимания завтра.</p>
         </div>
@@ -46,6 +46,11 @@
                 <button class="btn btn-accent small-btn" type="submit">Сохранить уровень</button>
                 <a class="account-secondary" href="/placement">Не уверен — пройти тест ↗</a>
             </form>
+            <div class="account-card">
+                <span class="field-label">Год рождения</span>
+                <p><strong>{{ user.birth_year or 'не указан' }}</strong></p>
+                <p class="muted account-help">Задаётся при регистрации и не меняется: от него зависит доступ к текстам с отметкой 18+.</p>
+            </div>
             <form method="post" action="/profile/audience" class="account-card">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <label class="field-label" for="profile-audience">Читательская группа</label>

@@ -13,12 +13,11 @@ from statistics import median
 import time
 import threading
 from typing import Any
-from urllib.parse import urlsplit
 
 from . import analyze
 from .config import settings
 from .db import get_db, language_revision
-from .llm.factory import ai_active, effective_model, effective_provider, get_provider
+from .llm.factory import ai_host, effective_model, effective_provider, get_provider
 from .llm.prompts import prompt, prompt_revision
 from .scoring import knobs
 
@@ -169,18 +168,18 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     replacements = simplifications(list(hard)) if hard else {}
     forbidden = {pair[0] for pair in replacements}
     pairs = ", ".join(f"{pair[0]} → {value['simple_lemma']}" for pair, value in replacements.items())
-    system = prompt("simplify") + f" Разбей предложения длиннее {controls['max_sentence_words']} слов."
-    user = f"ЗАПРЕЩЁННЫЕ: {', '.join(sorted(forbidden)) or 'нет'}\nЗАМЕНЫ: {pairs or 'нет'}\n"
+    system = prompt("simplify") + f" Split sentences longer than {controls['max_sentence_words']} words."
+    user = f"FORBIDDEN: {', '.join(sorted(forbidden)) or 'none'}\nSUBSTITUTIONS: {pairs or 'none'}\n"
     if comment.strip():
-        user += f"ПОЛЬЗОВАТЕЛЬ НЕ ПОНЯЛ: {comment.strip()}\nМеняй текст минимально, учитывая это затруднение.\n"
+        user += f"READER DID NOT UNDERSTAND: {comment.strip()}\nChange only what this difficulty requires.\n"
     if context and context != text:
         # Only nearby context, without sending the same paragraph twice.
         position = context.find(text)
         nearby = (context[max(0, position - 180):position] + " […] " +
                   context[position + len(text):position + len(text) + 180]
                   if position >= 0 else context[:360])
-        user += f"КОНТЕКСТ (фрагмент; не включай в ответ): {nearby}\n"
-    user += f"ТЕКСТ: {text}"
+        user += f"CONTEXT (excerpt; do not include it in the answer): {nearby}\n"
+    user += f"SOURCE: {text}"
     return system, user, forbidden
 
 
@@ -212,11 +211,11 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                                   message=message, glosses=rewritten_glosses, morph_hints=rewritten_hints)
                     break
                 result.update(fail_stage=stage, message=message)
-                if stage == 5 and not semantic_available():
+                if stage == 5 and not await asyncio.to_thread(semantic_available):
                     # A second generation cannot repair missing infrastructure, and with a paid
                     # provider it would spend a second request on an equally doomed candidate.
                     break
-                system += f" Предыдущий вариант отклонён: {message} Строго исправь причину и сохрани исходные факты."
+                system += f" The previous attempt was rejected: {message} Fix exactly that cause and keep every original fact."
     except TimeoutError:
         result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
     return result
@@ -229,13 +228,13 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
         raise ValueError("Страница не найдена")
     text = row["raw_text"] or ""
     controls = knobs(state, comment)
-    cache_key = hashlib.sha256(json.dumps({"version": 4, "prompts": prompt_revision(),
+    cache_key = hashlib.sha256(json.dumps({"version": 5, "prompts": prompt_revision(),
                                           "text": text, "context": text, "comment": comment,
                                           "language_revision": language_revision(),
                                           "knobs": controls, "provider": effective_provider(),
                                           "model": effective_model(),
                                           # The endpoint, never the token: rotating a key must not drop the cache.
-                                          "ai_host": urlsplit(settings.ai_base_url).hostname if ai_active() else None,
+                                          "ai_host": ai_host(),
                                           "embedding_model": settings.embedding_model,
                                           "embeddings": getattr(settings, "embeddings_enabled", False)},
                                          ensure_ascii=False, sort_keys=True).encode()).hexdigest()

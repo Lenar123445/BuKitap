@@ -52,6 +52,26 @@ def test_a_disabled_toggle_keeps_the_offline_contract_unchanged(client):
     assert "Внешняя модель" not in client.get("/").text
 
 
+def test_three_help_requests_on_a_page_lower_its_hints_and_nudge_the_vocabulary_rate(client):
+    from app.scoring import HELP_THRESHOLD
+    page=client.get("/api/pages/1/1").json()
+    before=page["knobs"]["level"]
+    paragraph=page["analysis"]["paragraphs"][0]
+    token=next(t for t in paragraph["tokens"] if not t.get("unknown"))
+    body={"doc_id":1,"page_no":1,"action":"morph","selection":{"start":token["start"],"end":token["end"],"text":token["surface"]},
+          "sentence":paragraph["text"],"paragraph":paragraph["text"]}
+    headers=csrf(client)
+    counts=[client.post("/api/selection",headers=headers,json=body).json()["page_help"] for _ in range(HELP_THRESHOLD)]
+    assert counts==list(range(1,HELP_THRESHOLD+1))
+    after=client.get("/api/pages/1/1").json()
+    assert after["knobs"]["page_help"]==HELP_THRESHOLD and after["knobs"]["level"]==before-1
+    assert after["state"]["rate_concrete"]<page["state"]["rate_concrete"] and after["state"]["attempts_concrete"]==page["state"]["attempts_concrete"]
+    # Another page of the same book starts calm again.
+    assert client.get("/api/pages/1/2").json()["knobs"]["page_help"]==0
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM help_events").fetchone()[0]==HELP_THRESHOLD
+
+
 def csrf(client,path="/"):
     html=client.get(path).text
     match=re.search(r'name="csrf-token" content="([^"]+)"',html)
@@ -98,7 +118,7 @@ def test_csrf_and_registration_preserves_guest_progress(client):
     headers=csrf(client)
     with get_db() as db:
         before=dict(db.execute("SELECT * FROM reading_sessions").fetchone())
-    result=client.post("/auth/register",data={"csrf_token":headers["X-CSRF-Token"],"login":"reader","password":"long-pass123"})
+    result=client.post("/auth/register",data={"csrf_token":headers["X-CSRF-Token"],"login":"reader","password":"long-pass123","birth_year":"1990"})
     assert result.status_code==200
     with get_db() as db:
         user=dict(db.execute("SELECT * FROM users WHERE login='reader'").fetchone())

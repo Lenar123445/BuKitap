@@ -7,6 +7,7 @@ import hashlib
 import logging
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..config import settings
 from .base import LLMProvider, LLMRequestRejected
@@ -29,6 +30,16 @@ def effective_provider() -> str:
 
 def effective_model() -> str:
     return settings.ai_model if ai_active() else settings.llm_model
+
+
+def ai_host() -> str | None:
+    """Endpoint identity for cache keys; a malformed URL means offline, never a 500 on the page."""
+    if not ai_active():
+        return None
+    try:
+        return urlsplit(settings.ai_base_url).hostname
+    except ValueError:
+        return None
 
 
 class ResilientProvider:
@@ -110,11 +121,15 @@ def get_provider() -> ResilientProvider:
 def provider_status() -> dict[str, Any]:
     """Public: this dict reaches GET /api/status and every template, so it never carries the token."""
     provider = get_provider()
-    external = ai_active() and not provider.offline
-    if provider.offline:
-        message = "Офлайн-режим · читаем со словарными и грамматическими подсказками."
+    # The warning follows the configuration, not the last health probe: in a cloud session the
+    # next successful probe starts sending text again, so the reader must see it the whole time.
+    external = ai_active()
+    if external and provider.offline:
+        message = "Внешняя модель настроена, сейчас недоступна · работает офлайн-режим."
     elif external:
         message = "Внешняя модель · текст страницы отправляется в сторонний сервис."
+    elif provider.offline:
+        message = "Офлайн-режим · читаем со словарными и грамматическими подсказками."
     else:
         message = "Модель подключена"
     return {"provider": "mock" if provider.offline else effective_provider(), "offline": provider.offline,

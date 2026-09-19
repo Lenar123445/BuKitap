@@ -113,11 +113,13 @@ def test_an_unusable_endpoint_degrades_to_offline_instead_of_failing_the_start(m
     assert factory.provider_status()["offline"] is True
 
 
-def test_health_checks_the_model_list_and_never_posts_reader_text():
+def test_health_falls_back_to_the_model_list_and_never_posts_reader_text():
     calls = []
 
     def handle(request):
         calls.append((request.method, request.url.path))
+        if request.url.path.endswith("/key"):
+            return httpx.Response(404, json={"error": {"message": "not found"}})
         return httpx.Response(200, json={"data": [{"id": "test-model"}]})
 
     async def run():
@@ -128,7 +130,32 @@ def test_health_checks_the_model_list_and_never_posts_reader_text():
             await provider.aclose()
 
     asyncio.run(run())
-    assert calls == [("GET", "/v1/models")]
+    assert calls == [("GET", "/v1/key"), ("GET", "/v1/models")]
+
+
+def test_health_trusts_a_key_probe_and_gives_up_when_it_says_401():
+    """OpenRouter's /models is public; only /key tells a bad key from a good one."""
+    calls = []
+    status = {"code": 200}
+
+    def handle(request):
+        calls.append(request.url.path)
+        return httpx.Response(status["code"], json={"data": {"label": "test"}})
+
+    async def run():
+        provider = cloud(handle)
+        try:
+            assert await provider.health() is True
+            status["code"] = 401
+            assert await provider.health() is False
+            assert provider.unusable
+            assert await provider.health() is False
+        finally:
+            await provider.aclose()
+
+    asyncio.run(run())
+    # Two probes hit the network; the third is answered from the sticky flag without a request.
+    assert calls == ["/v1/key", "/v1/key"]
 
 
 def test_an_invalid_key_marks_the_reader_offline_but_a_rejected_request_does_not():
@@ -137,6 +164,8 @@ def test_an_invalid_key_marks_the_reader_offline_but_a_rejected_request_does_not
 
         def handle(request):
             calls.append(request.url.path)
+            if request.url.path.endswith("/key"):
+                return httpx.Response(404, json={"error": {"message": "not found"}})
             if request.url.path.endswith("/models"):
                 return httpx.Response(200, json={"data": []})
             return httpx.Response(status, json={"error": {"message": "no"}})
@@ -236,6 +265,87 @@ def test_a_key_refused_with_400_goes_offline_instead_of_degrading_every_later_re
 
     asyncio.run(run())
     assert calls == ["/v1/chat/completions"]
+
+
+def test_a_wrong_model_name_goes_offline_instead_of_failing_every_paragraph_quietly():
+    calls = []
+
+    def handle(request):
+        calls.append(request.url.path)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(404, json={"error": {"message": "No endpoints found for made-up/model"}})
+
+    async def run():
+        provider = cloud(handle)
+        try:
+            with pytest.raises(LLMUnavailable):
+                await provider.complete("s", "u")
+            assert provider.unusable
+            assert await provider.health() is False
+        finally:
+            await provider.aclose()
+
+    asyncio.run(run())
+    # The probe is skipped once the provider gave up: no quota spent on a model that cannot work.
+    assert calls == ["/v1/chat/completions"]
+
+
+def test_reasoning_that_eats_the_whole_budget_marks_the_model_unusable():
+    """A mandatory-reasoning model returns finish_reason "length" and no text, billed every time."""
+
+    def handle(request):
+        return httpx.Response(200, json={
+            "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+            "usage": {"completion_tokens": 512, "completion_tokens_details": {"reasoning_tokens": 512}}})
+
+    async def run():
+        provider = cloud(handle)
+        try:
+            with pytest.raises(LLMUnavailable):
+                await provider.complete("s", "u")
+            assert "reasoning" in provider.unusable
+            assert await provider.health() is False
+        finally:
+            await provider.aclose()
+
+    asyncio.run(run())
+
+
+def test_an_exhausted_ladder_is_a_rejected_request_not_an_outage():
+    bodies = []
+
+    def handle(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"message": "unsupported"}})
+
+    async def run():
+        provider = cloud(handle)
+        try:
+            with pytest.raises(LLMRequestRejected):
+                await provider.complete("s", "u", json_schema=SCHEMA)
+            assert provider.unusable is None
+        finally:
+            await provider.aclose()
+
+    asyncio.run(run())
+    # Strict schema → json_object → no schema → no reasoning switch: every rung really goes out.
+    assert len(bodies) == 4
+    assert "response_format" not in bodies[3] and "reasoning" not in bodies[3]
+
+
+def test_a_configured_cloud_that_is_offline_still_warns_that_text_may_leave(monkeypatch):
+    monkeypatch.setattr(settings, "ai_token_active", True)
+    monkeypatch.setattr(settings, "ai_api_token", TOKEN)
+    monkeypatch.setattr(settings, "ai_base_url", "http://service.example/v1")
+    factory._provider = None
+    factory._provider_key = None
+
+    status = factory.provider_status()
+
+    assert status["offline"] is True and status["external"] is True
+    assert status["provider"] == "mock" and status["configured_provider"] == "cloud"
+    assert "настроена" in status["message"] and TOKEN not in json.dumps(status)
 
 
 def test_an_empty_answer_is_this_request_s_problem_not_an_outage():

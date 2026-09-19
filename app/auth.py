@@ -8,7 +8,7 @@ import time
 
 from fastapi import HTTPException, Request
 from app.db import get_db
-from app.account_schema import apply_level, parse_audience, parse_level
+from app.account_schema import apply_level, parse_audience, parse_birth_year, parse_level
 
 
 def hash_password(password: str) -> str:
@@ -46,7 +46,8 @@ def current_user(request: Request) -> dict | None:
     if not user_id:
         return None
     with get_db() as conn:
-        row = conn.execute("SELECT id,login,is_guest,created_at,is_admin,audience,placement_completed FROM users WHERE id=?", (user_id,)).fetchone()
+        row = conn.execute("SELECT id,login,is_guest,created_at,is_admin,audience,placement_completed,birth_year FROM users WHERE id=?",
+                           (user_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -63,17 +64,19 @@ def ensure_user(request: Request) -> dict:
     request.session["user_id"] = user_id
     csrf_token(request)
     return {"id": user_id, "login": "Гость", "is_guest": 1, "created_at": now,
-            "is_admin": 0, "audience": "adults", "placement_completed": 0}
+            "is_admin": 0, "audience": "adults", "placement_completed": 0, "birth_year": None}
 
 
 def register(request: Request, login: str, password: str, *, level: str | None = None,
-             audience: str = "adults", placement_mode: str = "test") -> dict:
+             audience: str = "adults", placement_mode: str = "test", birth_year: str | None = None) -> dict:
     login = login.strip()
     if not re.fullmatch(r"[\w.@+-]{3,64}", login) or login.lower().startswith("guest_"):
         raise ValueError("Логин: от 3 до 64 букв, цифр или символов . @ + - _.")
     if not 8 <= len(password) <= 256:
         raise ValueError("Пароль должен содержать от 8 до 256 символов.")
     audience = parse_audience(audience)
+    # Set once at registration; no route changes it afterwards, so the 18+ gate cannot be toggled.
+    year = parse_birth_year(birth_year)
     if placement_mode not in {"manual", "test"}:
         raise ValueError("Укажите уровень или выберите короткий тест.")
     chosen_level = parse_level(level) if placement_mode == "manual" else None
@@ -91,8 +94,8 @@ def register(request: Request, login: str, password: str, *, level: str | None =
                                       (login, password_hash, now))
                 user_id = cursor.lastrowid
                 conn.execute("INSERT INTO user_state(user_id,updated_at) VALUES(?,?)", (user_id, now))
-            conn.execute("UPDATE users SET audience=?,placement_completed=? WHERE id=?",
-                         (audience, int(chosen_level is not None), user_id))
+            conn.execute("UPDATE users SET audience=?,placement_completed=?,birth_year=? WHERE id=?",
+                         (audience, int(chosen_level is not None), year, user_id))
             if chosen_level is not None:
                 apply_level(conn, user_id, chosen_level, event="registration_level")
     except sqlite3.IntegrityError as exc:

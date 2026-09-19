@@ -11,6 +11,7 @@ def ensure_account_schema(conn):
         ("is_admin", "INTEGER NOT NULL DEFAULT 0"),
         ("audience", "TEXT NOT NULL DEFAULT 'adults'"),
         ("placement_completed", "INTEGER NOT NULL DEFAULT 0"),
+        ("birth_year", "INTEGER"),
     ):
         if name not in columns:
             conn.execute(f"ALTER TABLE users ADD COLUMN {name} {definition}")
@@ -34,6 +35,22 @@ def parse_audience(value):
     if value not in AUDIENCES:
         raise ValueError("Выберите читательскую группу.")
     return value
+
+
+def parse_birth_year(value):
+    try:
+        year = int(str(value or "").strip())
+    except ValueError:
+        raise ValueError("Укажите год рождения числом, например 2001.") from None
+    current = time.gmtime().tm_year
+    if not 1900 <= year <= current:
+        raise ValueError(f"Год рождения должен быть между 1900 и {current}.")
+    return year
+
+
+def is_adult(birth_year) -> bool:
+    """Year granularity, and an unknown year counts as a minor: 18+ texts stay hidden by default."""
+    return birth_year is not None and time.gmtime().tm_year - int(birth_year) >= 18
 
 
 def apply_level(conn, user_id, level, *, event="set_level", reset=False):

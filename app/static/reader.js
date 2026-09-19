@@ -66,7 +66,8 @@
       $(`score-${axis}`).textContent = `${score}%`;
       $(`bar-${axis}`).style.width = `${score}%`;
     }
-    const index = Math.min(5, Math.max(0, Math.floor(Number(state.level) || 2) - 1));
+    // Rounded, not floored: a manual B1 (3.0) must survive the first wrong answer (2.85).
+    const index = Math.min(5, Math.max(0, Math.round(Number(state.level) || 2) - 1));
     $('reader-level').textContent = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'][index];
     $('session-mode').textContent = state.isolated ? 'Отдельный прогресс' : 'Подсказки подстраиваются';
   }
@@ -244,13 +245,19 @@
       finally { if (adaptationController === controller) adaptationController = null; }
     });
   }
+  let pointerHeld = false;
+  let gestureNotified = false;
   function selectionContext(start, end) {
     const source = pageText();
     const text = cpSlice(source, start, end);
     if (!text.trim() || end <= start) return null;
     const containing = paragraphs().filter(p => p.start < end && p.end > start);
     if (!containing.length) return null;
-    if (containing.length > 1) { toast('Выделите фрагмент внутри одного абзаца.'); return null; }
+    if (containing.length > 1) {
+      // One notice per gesture: a drag past the paragraph fires selectionchange many times over.
+      if (!gestureNotified) { toast('Выделите фрагмент внутри одного абзаца.'); gestureNotified = true; }
+      return null;
+    }
     const sentences = containing.flatMap(p => p.sentences || []).filter(s => Number(s.start) < end && Number(s.end) > start);
     return {
       doc_id: docId, page_no: pageNo,
@@ -288,6 +295,9 @@
     if (keyboard) menu.querySelector('button').focus({ preventScroll: true });
   }
   function captureSelection() {
+    // While the button is held the selection is still moving: placing the menu now makes it jump
+    // around and vanish as the pointer leaves the text. It is placed once, on release.
+    if (pointerHeld) return;
     const selected = window.getSelection();
     if (!selected || selected.isCollapsed || !selected.rangeCount) return;
     const range = selected.getRangeAt(0);
@@ -318,8 +328,16 @@
     selectionTimer = setTimeout(captureSelection, 130);
   });
   document.addEventListener('pointerdown', event => {
+    pointerHeld = true;
+    gestureNotified = false;
     if (!menu.contains(event.target) && !textRoot.contains(event.target)) hideMenu();
   });
+  document.addEventListener('pointerup', () => {
+    pointerHeld = false;
+    clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(captureSelection, 50);
+  });
+  document.addEventListener('pointercancel', () => { pointerHeld = false; });
   menu.addEventListener('pointerdown', event => event.preventDefault());
   menu.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -334,6 +352,7 @@
     const translation = typeof word === 'string' ? word : word.translation || word.translation_ru;
     if (translation) body.append(create('p', 'translation-primary', translation));
     if (word.lemma) body.append(create('p', 'translation-lemma', `Начальная форма: ${word.lemma}${word.level ? ` · ${['A1','A2','B1','B2','C1','C2'][Math.min(5, Math.max(0, word.level - 1))]}` : ''}`));
+    if (word.lemma && word.lemma.includes(' ')) body.append(create('p', 'translation-note', 'Устойчивое выражение: переводится целиком, а не по словам.'));
     if (result.sentence_ru) body.append(create('p', 'translation-context', result.sentence_ru));
     if (result.translation && !translation) body.append(create('p', 'translation-primary', result.translation));
     if (result.note) body.append(create('p', 'translation-note', result.note));
@@ -394,6 +413,7 @@
       const result = await api('/api/selection', { method: 'POST', body: { ...selection, action, comment } });
       if (epoch !== drawerEpoch) return;
       loading.remove();
+      if (result.hints_lowered) toast('Эта страница даётся непросто — подсказки на ней станут подробнее.');
       if (action === 'translate') renderTranslation(result, $('drawer-content'));
       else if (action === 'morph') renderMorph(result, $('drawer-content'));
       else renderSelectionAdaptation(result, $('drawer-content'));
@@ -613,6 +633,8 @@
   $('next-page').addEventListener('click', openQuiz);
   $('next-page-direct').addEventListener('click', () => { if (!pageLoading) nextDestination(); });
   $('previous-page').addEventListener('click', () => loadPage(pageNo - 1, false));
+  // The "N из M" counter in the top line is the place readers expect to type a page number.
+  $('page-number').addEventListener('click', () => { $('page-jump').focus(); $('page-jump').select(); });
   $('page-jump-form').addEventListener('submit', event => {
     event.preventDefault();
     if (event.target.reportValidity()) loadPage(Number($('page-jump').value));

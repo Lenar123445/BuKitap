@@ -46,6 +46,8 @@ class Settings:
     embedding_threads: int = int(os.getenv("EMBEDDING_THREADS", "4"))
     yandex_api_key: str = os.getenv("YANDEX_API_KEY", "")
     yandex_folder_id: str = os.getenv("YANDEX_FOLDER_ID", "")
+    # A separate service account for Vision OCR (role ai.vision.user); falls back to the translate key.
+    yandex_vision_api_key: str = os.getenv("YANDEX_VISION_API_KEY", "")
     ocr_provider: str = os.getenv("OCR_PROVIDER", "tesseract")
     yandex_ocr_timeout: float = float(os.getenv("YANDEX_OCR_TIMEOUT", "40"))
     apertium_bin: str = os.getenv("APERTIUM_BIN", "/usr/share/apertium/apertium-tat/tat.automorf.bin")
@@ -61,9 +63,8 @@ class Settings:
     # Read per instance, not once per class, so `make with_ai_token` and the tests can both be verified.
     ai_token_active: bool = field(default_factory=lambda: os.getenv("AI_TOKEN_ACTIVE", "false").lower() == "true")
     ai_api_token: str = field(default_factory=lambda: os.getenv("AI_API_TOKEN", "").strip())
-    ai_base_url: str = field(default_factory=lambda: os.getenv(
-        "AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").strip())
-    ai_model: str = field(default_factory=lambda: os.getenv("AI_MODEL", "gemini-2.5-flash").strip())
+    ai_base_url: str = field(default_factory=lambda: os.getenv("AI_BASE_URL", "https://openrouter.ai/api/v1").strip())
+    ai_model: str = field(default_factory=lambda: os.getenv("AI_MODEL", "deepseek/deepseek-v3.2").strip())
     ai_auth_scheme: str = field(default_factory=lambda: os.getenv("AI_AUTH_SCHEME", "Bearer").strip())
     ai_timeout: float = field(default_factory=lambda: float(os.getenv("AI_TIMEOUT", "60")))
 

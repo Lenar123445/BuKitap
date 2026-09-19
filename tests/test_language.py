@@ -177,7 +177,8 @@ def test_image_requires_tatar_cyrillic_ocr(language_db, monkeypatch):
 
     stream = io.BytesIO()
     Image.new("RGB", (100, 100), "white").save(stream, format="PNG")
-    monkeypatch.setattr(ingest, "status", lambda: {"available": False})
+    monkeypatch.setattr(ingest, "status", lambda: {"available": False, "tesseract_available": False,
+                                                    "provider": "tesseract", "yandex_configured": False})
     with pytest.raises(ValueError, match="кириллицы"):
         ingest.extract_pages("page.png", stream.getvalue())
 

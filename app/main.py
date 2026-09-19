@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import auth
+from app.account_schema import is_adult
 from app.config import ROOT, settings
 from app.db import get_db, init_db
 from app.demo import seed_demo
@@ -166,6 +167,8 @@ def accessible_document(doc_id: int, user: dict | None) -> dict:
         row["content_rating"] == "safe" and row["audience"] in {"all", "children"}
     ):
         raise HTTPException(404, "Этот текст пока не доступен в детском режиме.")
+    if row["content_rating"] == "mature" and not is_adult((user or {}).get("birth_year")):
+        raise HTTPException(404, "Этот текст доступен только читателям старше 18 лет.")
     return dict(row)
 
 
@@ -190,13 +193,28 @@ def get_session(user_id: int, doc_id: int, *, isolated: bool | None = None, rest
         return dict(conn.execute("SELECT * FROM reading_sessions WHERE id=?", (cursor.lastrowid,)).fetchone())
 
 
+def with_page_help(state: dict, page_no: int, record: str | None = None) -> dict:
+    """Count help requests on this page; the threshold lowers the page's hints and nudges the vocabulary rate once."""
+    from app.scoring import HELP_THRESHOLD, register_struggle
+    with get_db() as conn:
+        if record:
+            conn.execute("INSERT INTO help_events(session_id,page_no,action,ts) VALUES(?,?,?,?)",
+                         (state["id"],page_no,record,int(time.time())))
+        count = conn.execute("SELECT COUNT(*) FROM help_events WHERE session_id=? AND page_no=?", (state["id"],page_no)).fetchone()[0]
+        crossed = bool(record) and count == HELP_THRESHOLD
+        if crossed:
+            register_struggle(conn,state["id"])
+            state = dict(conn.execute("SELECT * FROM reading_sessions WHERE id=?", (state["id"],)).fetchone())
+    return {**state,"page_help":count,"hints_lowered":crossed}
+
+
 async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> dict:
     from app.analyze import analyze_page
     from app.scoring import knobs
     document = accessible_document(doc_id,user)
     if not 1 <= page_no <= document["page_count"]:
         raise HTTPException(404,"В тексте нет такой страницы.")
-    state = get_session(user["id"],doc_id)
+    state = with_page_help(get_session(user["id"],doc_id),page_no)
     analysis = await run_in_threadpool(analyze_page,doc_id,page_no)
     with get_db() as conn:
         conn.execute("UPDATE reading_sessions SET last_page=? WHERE id=?", (page_no,state["id"]))
@@ -225,6 +243,8 @@ def library(request: Request, page: int = 1, audience: str | None = None):
     elif audience != "all":
         condition = "audience IN ('all',?)"
         params = [audience]
+    if not is_adult(user.get("birth_year") if user else None):
+        condition += " AND content_rating != 'mature'"
     page_size = 8
     with get_db() as conn:
         demos = conn.execute(f"SELECT * FROM documents WHERE is_demo=1 AND {condition} ORDER BY id", params).fetchall()
@@ -245,7 +265,7 @@ def login_page(request: Request):
 
 @app.get("/register", response_class=HTMLResponse)
 def register_page(request: Request):
-    return render(request,"auth.html",mode="register",error=None)
+    return render(request,"auth.html",mode="register",error=None,current_year=time.gmtime().tm_year)
 
 
 @app.post("/auth/{action}")
@@ -261,11 +281,11 @@ async def authenticate(request: Request, action: str):
         if action == "register":
             user = await run_in_threadpool(auth.register,request,str(form.get("login","")),str(form.get("password","")),
                 level=str(form.get("level","")),audience=str(form.get("audience","adults")),
-                placement_mode=str(form.get("placement_mode","test")))
+                placement_mode=str(form.get("placement_mode","test")),birth_year=str(form.get("birth_year","")))
         else:
             user = await run_in_threadpool(auth.login_user,request,str(form.get("login","")),str(form.get("password","")))
     except ValueError as exc:
-        return render(request,"auth.html",400,mode=action,error=str(exc))
+        return render(request,"auth.html",400,mode=action,error=str(exc),current_year=time.gmtime().tm_year)
     return RedirectResponse("/placement" if action == "register" and not user["placement_completed"] else "/",303)
 
 
@@ -304,7 +324,7 @@ async def upload_document(request: Request):
     auth.check_csrf(request)
     user = auth.ensure_user(request)
     if user.get("audience") == "children":
-        raise HTTPException(403,"В детском режиме доступны тексты, проверенные администратором. Попросите взрослого загрузить и проверить новый рассказ.")
+        raise HTTPException(403,"В детском режиме доступны только тексты с отметкой «для детей». Попросите взрослого загрузить новый рассказ.")
     form = await request.form(max_files=30,max_fields=8,max_part_size=settings.max_upload_mb * 1024 * 1024)
     files = form.getlist("files")
     title = str(form.get("title","")).strip()[:160]
@@ -408,12 +428,14 @@ async def selection_action(request: Request, data: SelectionInput):
     sentences = [s["text"] for s in paragraph["sentences"] if s["end"] > start and s["start"] < end]
     sentence = " ".join(sentences) or paragraph["text"]
     # Context is derived from stored boundaries, never trusted to user input.
+    state = with_page_help(get_session(user["id"],data.doc_id),data.page_no,record=data.action)
+    progress = {"page_help":state["page_help"],"hints_lowered":state["hints_lowered"]}
     if data.action == "translate":
-        return await selection_translation(data.selection.text,sentence)
+        return {**await selection_translation(data.selection.text,sentence),**progress}
     if data.action == "morph":
-        return await run_in_threadpool(explain,data.selection.text)
-    state = get_session(user["id"],data.doc_id)
+        return {**await run_in_threadpool(explain,data.selection.text),**progress}
     result = await adapt_text(data.selection.text,state,comment=data.comment,context=paragraph["text"])
+    result.update(progress)
     import hashlib
     fingerprint = hashlib.sha256(json.dumps({"knobs":result.get("knobs"),"text":data.selection.text,
         "context":paragraph["text"],"comment":data.comment},sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -433,7 +455,7 @@ async def simplify_page(request: Request, doc_id: int, page_no: int):
     document = accessible_document(doc_id,user)
     if not 1 <= page_no <= document["page_count"]:
         raise HTTPException(404,"Страница не найдена.")
-    return await adapt_page(doc_id,page_no,user["id"],get_session(user["id"],doc_id))
+    return await adapt_page(doc_id,page_no,user["id"],with_page_help(get_session(user["id"],doc_id),page_no))
 
 
 @app.get("/api/quiz/{doc_id}/{page_no}")
@@ -456,7 +478,7 @@ async def stream_adaptation(request: Request, doc_id: int, page_no: int):
     document = accessible_document(doc_id,user)
     if not 1 <= page_no <= document["page_count"]:
         raise HTTPException(404,"Страница не найдена.")
-    state = get_session(user["id"],doc_id)
+    state = with_page_help(get_session(user["id"],doc_id),page_no)
 
     async def events():
         queue = asyncio.Queue()

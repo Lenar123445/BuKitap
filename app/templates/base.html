@@ -25,14 +25,14 @@
         <a href="/" {% if request.url.path == '/' %}aria-current="page"{% endif %}>Библиотека</a>
         {% if user %}
           <a href="/profile" {% if request.url.path == '/profile' %}aria-current="page"{% endif %}>Мой прогресс</a>
-          {% if user.get('is_admin') and not user.get('is_guest') %}<a href="/admin" {% if request.url.path.startswith('/admin') %}aria-current="page"{% endif %}>Админ</a>{% endif %}
           <a class="user-chip" href="/profile"><span class="user-initial" aria-hidden="true">{{ user.login[:1]|upper }}</span><span class="user-name">{{ 'Гость' if user.get('is_guest') else user.login }}</span></a>
         {% else %}<a class="btn btn-outline small-btn" href="/login">Войти <span aria-hidden="true">↗</span></a>{% endif %}
       </nav>
     </div>
   </header>
-  {% set notice = provider_status or {} %}
-  <div id="provider-notice" class="provider-notice{% if notice.get('external') %} is-external{% endif %}" role="status" {% if not notice.get('offline') and not notice.get('external') %}hidden{% endif %}>{{ notice.get('message', '') }}</div>
+  {# A distinct name: a plain `notice` here would shadow the `notice` that /profile passes to its page. #}
+  {% set provider_notice = provider_status or {} %}
+  <div id="provider-notice" class="provider-notice{% if provider_notice.get('external') %} is-external{% endif %}" role="status" {% if not provider_notice.get('offline') and not provider_notice.get('external') %}hidden{% endif %}>{{ provider_notice.get('message', '') }}</div>
   <main id="main">{% block content %}{% endblock %}</main>
   {% block footer %}
   <footer class="site-footer"><a class="footer-brand" href="/">KITAPBU</a><span>Татарча укыйбыз. Понимаем больше.</span><span class="footer-caption">По одной странице, в своём темпе.</span></footer>

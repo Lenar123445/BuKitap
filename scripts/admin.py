@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Grant or revoke an existing registered user's administrator role locally."""
+"""Mark texts with a reader group and the 18+ rating from the command line; there is no web admin."""
 import argparse
 from pathlib import Path
 import sys
@@ -7,27 +7,43 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.account_schema import AUDIENCES
 from app.db import get_db, init_db
 
+RATINGS = ("unreviewed", "safe", "mature")
 
-def main():
-    parser = argparse.ArgumentParser(description="Назначить администратора KITAPBU существующему аккаунту")
-    parser.add_argument("--login", required=True, help="Точный логин зарегистрированного пользователя")
-    parser.add_argument("--revoke", action="store_true", help="Снять права администратора")
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Модерация текстов KITAPBU: читательская группа и отметка 18+")
+    commands = parser.add_subparsers(dest="command", required=True)
+    listing = commands.add_parser("list", help="показать тексты и их отметки")
+    listing.add_argument("--all", action="store_true", help="включая демо-истории")
+    mark = commands.add_parser("mark", help="поставить отметку тексту")
+    mark.add_argument("doc_id", type=int)
+    mark.add_argument("--rating", choices=RATINGS, required=True,
+                      help="unreviewed — не проверен; safe — можно детям; mature — только 18+")
+    mark.add_argument("--audience", choices=(*AUDIENCES, "all"), help="читательская группа; по умолчанию не меняется")
     args = parser.parse_args()
     init_db()
     with get_db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        user = conn.execute("SELECT id,is_guest,is_admin FROM users WHERE login=?", (args.login,)).fetchone()
-        if not user or user["is_guest"]:
-            parser.error("Зарегистрированный пользователь с таким логином не найден.")
-        if args.revoke and user["is_admin"] and conn.execute("SELECT COUNT(*) FROM users WHERE is_admin=1 AND is_guest=0").fetchone()[0] <= 1:
-            parser.error("Нельзя снять права последнего администратора. Сначала назначьте другого.")
-        conn.execute("UPDATE users SET is_admin=? WHERE id=?", (int(not args.revoke), user["id"]))
-        conn.execute("INSERT INTO admin_events(actor_id,action,subject,created_at) VALUES(NULL,'cli_admin_role',?,?)",
-                     (f"{user['id']}: {int(not args.revoke)}", int(time.time())))
-    print(f"{args.login}: {'права сняты' if args.revoke else 'администратор'}. Изменение действует сразу.")
+        if args.command == "list":
+            for row in conn.execute("SELECT id,title,is_demo,audience,content_rating,page_count FROM documents ORDER BY id"):
+                if row["is_demo"] and not args.all:
+                    continue
+                print(f"{row['id']:>4}  {row['content_rating']:<10} {row['audience']:<9} {row['page_count']:>3} стр.  {row['title']}")
+            return 0
+        if args.audience == "children" and args.rating == "mature":
+            parser.error("Текст 18+ нельзя отнести к детской группе.")
+        row = conn.execute("SELECT id,audience FROM documents WHERE id=?", (args.doc_id,)).fetchone()
+        if not row:
+            parser.error(f"Текст {args.doc_id} не найден.")
+        audience = args.audience or row["audience"]
+        conn.execute("UPDATE documents SET content_rating=?,audience=? WHERE id=?", (args.rating, audience, args.doc_id))
+        conn.execute("INSERT INTO admin_events(actor_id,action,subject,created_at) VALUES(NULL,'cli_document_moderation',?,?)",
+                     (f"{args.doc_id}: {audience}/{args.rating}", int(time.time())))
+    print(f"Текст {args.doc_id}: {audience}/{args.rating}. Изменение действует сразу.")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -7,11 +7,14 @@ guarantee of ollama.py and openai_compat.py stays intact for every other configu
 from __future__ import annotations
 
 import asyncio
+import logging
 from urllib.parse import urlsplit
 
 import httpx
 
 from .base import LLMRequestRejected, LLMUnavailable
+
+logger = logging.getLogger("kitapbu")
 
 SCHEMA_STRICT, SCHEMA_OBJECT, SCHEMA_NONE = 0, 1, 2
 UNSUPPORTED_BY_STRICT_SCHEMA = ("minItems", "maxItems", "uniqueItems", "contains", "minContains", "maxContains")
@@ -32,6 +35,18 @@ def _rejects_the_key(response: httpx.Response) -> bool:
         return False
     message = _error_message(response)
     return "api key" in message or "api_key" in message
+
+
+def _rejects_the_model(response: httpx.Response) -> bool:
+    """A wrong AI_MODEL or an empty balance will not fix itself between two paragraphs."""
+    message = _error_message(response)
+    if response.status_code == 402:
+        # OpenRouter also uses 402 for a transient in-flight budget limit; that one may pass later.
+        return "in-flight" not in message and "in_flight" not in message
+    if response.status_code == 404:
+        return True
+    return response.status_code == 400 and "model" in message and any(
+        phrase in message for phrase in ("not found", "does not exist", "not a valid", "unknown"))
 
 
 def _strict_schema(schema: dict) -> dict:
@@ -60,7 +75,7 @@ class CloudProvider:
         self.model = model
         self.auth_scheme = auth_scheme or "Bearer"
         self._token = token
-        self._auth_failed = False
+        self._unusable: str | None = None
         self._schema_level = SCHEMA_STRICT
         self._reasoning_off = True
         self._slot = asyncio.Semaphore(2)
@@ -69,6 +84,18 @@ class CloudProvider:
             base_url=self.base_url, timeout=httpx.Timeout(timeout, connect=5), trust_env=False,
             transport=transport, headers={"Authorization": f"{self.auth_scheme} {token}"},
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=2))
+
+    @property
+    def unusable(self) -> str | None:
+        """Why this provider gave up for the rest of the process, or None while it still works."""
+        return self._unusable
+
+    def _give_up(self, reason: str) -> LLMUnavailable:
+        """Sticky: health() stays False, so no further paragraph pays for a doomed request."""
+        if self._unusable is None:
+            self._unusable = reason
+            logger.warning("Cloud model %s is unusable until restart: %s", self.model, reason)
+        return LLMUnavailable("Внешняя модель недоступна")
 
     def _body(self, system: str, user: str, max_tokens: int, temperature: float, json_schema: dict | None) -> dict:
         body = {"model": self.model, "stream": False, "max_tokens": max_tokens, "temperature": temperature,
@@ -104,22 +131,26 @@ class CloudProvider:
         return False
 
     async def health(self) -> bool:
-        if self._auth_failed:
+        if self._unusable:
             return False
         try:
-            response = await self.client.get("/models", timeout=5)
+            # Some gateways serve /models without checking the credential, so a bad key could
+            # look healthy; OpenRouter's /key needs it. Services without that route (Google
+            # answers 404) fall back to /models, which they do protect.
+            response = await self.client.get("/key", timeout=5)
+            if response.status_code not in (200, 401, 403):
+                response = await self.client.get("/models", timeout=5)
         except httpx.HTTPError:
             return False
         if _rejects_the_key(response):
-            # Sticky: a wrong key will not fix itself, and every probe costs quota.
-            self._auth_failed = True
+            self._give_up("the API key was rejected")
             return False
         return response.status_code == 200
 
     async def complete(self, system: str, user: str, *, max_tokens: int = 512, temperature: float = 0.3,
                        json_schema: dict | None = None) -> str:
-        if self._auth_failed:
-            raise LLMUnavailable("Ключ внешней модели отклонён")
+        if self._unusable:
+            raise LLMUnavailable("Внешняя модель недоступна")
         async with self._slot:
             # Three features can be refused one at a time, so four attempts is the ceiling.
             # A 400 is not billed, and the narrowing is remembered for the rest of the process.
@@ -133,8 +164,9 @@ class CloudProvider:
                     # `from None`: an httpx error can quote the request, and nothing about it is logged.
                     raise LLMUnavailable("Внешняя модель недоступна") from None
                 if _rejects_the_key(response):
-                    self._auth_failed = True
-                    raise LLMUnavailable("Ключ внешней модели отклонён")
+                    raise self._give_up("the API key was rejected")
+                if _rejects_the_model(response):
+                    raise self._give_up(f"the service answered {response.status_code} for this model")
                 # Only a shape complaint may narrow the request; a key error must not degrade it.
                 if response.status_code == 400 and self._narrow(response, json_schema):
                     continue
@@ -158,14 +190,19 @@ class CloudProvider:
 
     def _content(self, response: httpx.Response) -> str:
         try:
-            choice = response.json()["choices"][0]
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            payload = response.json()
+            choice = payload["choices"][0]
+        except (ValueError, KeyError, IndexError, TypeError):
             raise LLMUnavailable("Внешняя модель вернула неожиданный ответ") from None
         content = (choice.get("message") or {}).get("content")
-        if not isinstance(content, str) or not content.strip():
-            # An exhausted budget is this request's problem; the service itself is healthy.
-            raise LLMRequestRejected("Внешняя модель вернула пустой ответ")
-        return content.strip()
+        if isinstance(content, str) and content.strip():
+            return content.strip()
+        details = (payload.get("usage") or {}).get("completion_tokens_details") or {}
+        if choice.get("finish_reason") == "length" or details.get("reasoning_tokens"):
+            # Hidden reasoning ate the whole max_tokens budget; that repeats on every paragraph,
+            # each one billed, while the health probe keeps reporting the service as fine.
+            raise self._give_up("reasoning consumed the whole max_tokens budget and left no answer")
+        raise LLMRequestRejected("Внешняя модель вернула пустой ответ")
 
     async def aclose(self):
         await self.client.aclose()

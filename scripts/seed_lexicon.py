@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-"""
-seed_lexicon.py — наполнение лексикона для «Адаптив уку».
 
-Собирает десятки тысяч татарских лемм из дампа tt.wikipedia, считает
-частоты через морфоанализатор apertium-tat, назначает уровни, добирает
-переводы через Яндекс.Переводчик и строит пары упрощения.
-
-Этапы (каждый можно запускать отдельно, все резюмируемы):
-
-    python scripts/seed_lexicon.py download
-    python scripts/seed_lexicon.py extract
-    python scripts/seed_lexicon.py count
-    python scripts/seed_lexicon.py levels
-    python scripts/seed_lexicon.py translate --limit 15000
-    python scripts/seed_lexicon.py pairs
-    python scripts/seed_lexicon.py stats
-
-    python scripts/seed_lexicon.py all --limit 15000
-
-Требования:
-    apt install apertium apertium-tat
-    pip install requests tqdm
-
-Переменные окружения (или .env):
-    APERTIUM_BIN      путь к tat.automorf.bin
-    YANDEX_API_KEY    ключ сервисного аккаунта
-    YANDEX_FOLDER_ID  идентификатор каталога
-    DB_PATH           путь к SQLite (по умолчанию data/app.db)
-"""
 
 from __future__ import annotations
 

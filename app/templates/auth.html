@@ -30,6 +30,11 @@
                     {% for level in ['A1','A2','B1','B2','C1','C2'] %}<option value="{{ level }}" {% if level == 'A2' %}selected{% endif %}>{{ level }}{{ ' — начинающий' if level == 'A1' else ' — продвинутый' if level == 'C2' else '' }}</option>{% endfor %}
                 </select><p class="muted account-help">Уровень можно изменить в профиле в любой момент.</p>
             </fieldset>
+            <label class="field-label" for="register-birth-year">Год рождения</label>
+            <input class="form-control" type="number" id="register-birth-year" name="birth_year" required
+                min="1900" max="{{ current_year|default(2026) }}" inputmode="numeric" placeholder="Например, 2001"
+                value="{{ birth_year|default('') }}">
+            <p class="muted account-help">Нужен для возрастных отметок: тексты 18+ открываются с 18 лет. Изменить год потом нельзя.</p>
             <label class="field-label" for="register-audience">Кому подбираем чтение</label>
             <select class="form-control" id="register-audience" name="audience">
                 <option value="children">Для детей — только проверенные истории</option>

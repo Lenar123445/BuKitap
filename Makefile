@@ -36,9 +36,13 @@ test:
 seed:
 	@$(MAKE) --no-print-directory seed-dictionary
 	@$(MAKE) --no-print-directory seed-levels
+	@$(MAKE) --no-print-directory seed-simple
 
 seed-dictionary:
 	@$(PYTHON) scripts/seed_dictionary.py
+
+seed-simple:
+	@$(PYTHON) scripts/seed_simple_words.py
 
 seed-levels:
 	@$(PYTHON) scripts/seed_lexicon.py seed

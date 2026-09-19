@@ -127,6 +127,17 @@ def test_missing_embeddings_and_fixture_morphology_cannot_claim_validation(monke
     assert adapt.validate(before["text"], after["text"])[1] == 1
 
 
+def test_repeated_help_on_one_page_reads_it_one_level_down_without_counting_an_answer():
+    calm = scoring.knobs({"level": 3.0, "page_help": scoring.HELP_THRESHOLD - 1})
+    struggling = scoring.knobs({"level": 3.0, "page_help": scoring.HELP_THRESHOLD})
+
+    assert calm["level"] == 3.0 and struggling["level"] == 2.0
+    assert struggling["lexical_threshold"] == calm["lexical_threshold"] - 1
+    assert scoring.knobs({"level": 1.0, "page_help": 9})["level"] == 1.0
+    nudged = scoring._advance({"level": 3.0, "rate_concrete": 0.5, "attempts_concrete": 4}, "concrete", False, count_attempt=False)
+    assert nudged["rate_concrete"] == pytest.approx(0.35) and nudged["attempts_concrete"] == 4
+
+
 def test_full_validation_passes_only_after_all_checks(monkeypatch):
     before, after = analysis("Катлаулы сүз", [token(level=4)]), analysis("Гади сүзләр", [token(level=2)])
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == before["text"] else after)

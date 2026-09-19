@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Fill the simple-word layer: A1/A2 targets, many-to-one links from harder lemmas, and simplify pairs.
+
+Two sources, kept apart in the data:
+  * data/seeds/simple-groups.json — editorial groups (табурет, кресло → урындык). Linked as `approved`.
+  * lexicon rows that share a Russian gloss and part of speech with a simple word — linked as
+    `candidate` with lower confidence, for a native speaker to confirm later.
+Nothing here is marked verified: that flag is reserved for human review.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from app.db import get_db, init_db  # noqa: E402
+
+SEED = ROOT / "data/seeds/simple-groups.json"
+SOURCE = "simple-groups.json"
+
+
+def upsert_simple(conn, lemma: str, pos: str, level: int, translation: str | None) -> int:
+    conn.execute("""INSERT INTO simple_words(lemma,pos,level,translation_ru,source) VALUES(?,?,?,?,?)
+                    ON CONFLICT(lemma,pos) DO UPDATE SET level=excluded.level,
+                    translation_ru=COALESCE(excluded.translation_ru, simple_words.translation_ru)""",
+                 (lemma, pos, level, translation, SOURCE))
+    row = conn.execute("SELECT id FROM simple_words WHERE lemma=? AND pos=?", (lemma, pos)).fetchone()
+    now = int(time.time())
+    # The simple word itself is A1/A2 by definition; keep the lexicon in step so gate 7 sees the drop.
+    conn.execute("""INSERT INTO lexicon(lemma,pos,level,translation_ru,source,updated_at,level_source,level_reviewed)
+                    VALUES(?,?,?,?,?,?,'editorial',1)
+                    ON CONFLICT(lemma,pos) DO UPDATE SET level=excluded.level,
+                    translation_ru=COALESCE(lexicon.translation_ru, excluded.translation_ru),
+                    level_source='editorial', level_reviewed=1, updated_at=excluded.updated_at""",
+                 (lemma, pos, level, translation, SOURCE, now))
+    return row["id"]
+
+
+def link(conn, hard: str, pos: str, hard_level: int, simple_id: int, simple: str, simple_level: int,
+         *, status: str, relation: str, confidence: float) -> bool:
+    if conn.execute("SELECT 1 FROM lexicon WHERE lemma=? AND pos=?", (hard, pos)).fetchone() is None:
+        return False
+    conn.execute("""UPDATE lexicon SET level=CASE WHEN level_reviewed=1 AND ?='candidate' THEN level ELSE ? END,
+                    simple_word_id=?, mapping_status=?, mapping_relation=?,
+                    level_source=CASE WHEN ?='approved' THEN 'editorial' ELSE level_source END,
+                    level_reviewed=CASE WHEN ?='approved' THEN 1 ELSE level_reviewed END, updated_at=?
+                    WHERE lemma=? AND pos=?""",
+                 (status, hard_level, simple_id, status, relation, status, status, int(time.time()), hard, pos))
+    conn.execute("""INSERT INTO simplify(hard_lemma,pos,simple_lemma,level_drop,confidence,verified) VALUES(?,?,?,?,?,0)
+                    ON CONFLICT(hard_lemma,pos,simple_lemma) DO UPDATE SET level_drop=excluded.level_drop,
+                    confidence=MAX(simplify.confidence, excluded.confidence)""",
+                 (hard, pos, simple, max(1, hard_level - simple_level), confidence))
+    return True
+
+
+def seed_editorial(conn, data: dict) -> tuple[int, int, list[str]]:
+    words, links, skipped = 0, 0, []
+    for lemma, pos, level, translation in data.get("basic", []):
+        upsert_simple(conn, lemma, pos, level, translation)
+        words += 1
+    for group in data.get("groups", []):
+        simple_id = upsert_simple(conn, group["simple"], group["pos"], group["level"], group.get("ru"))
+        words += 1
+        for hard, hard_level in group.get("hard", []):
+            if " " in hard:
+                skipped.append(hard)  # multiword expressions are not lexicon keys yet
+                continue
+            if link(conn, hard, group["pos"], hard_level, simple_id, group["simple"], group["level"],
+                    status="approved", relation=group.get("relation", "synonym"), confidence=0.9):
+                links += 1
+            else:
+                skipped.append(hard)
+    return words, links, skipped
+
+
+def seed_candidates(conn) -> int:
+    """Same gloss, same part of speech, harder lemma, not yet linked: a candidate, never an approval."""
+    # Only a clear drop (B1+ → A1/A2), one-sense glosses, and content words: names and function
+    # words share glosses for reasons that are not synonymy.
+    rows = conn.execute("""SELECT l.lemma AS hard, l.pos, l.level AS hard_level, s.id AS simple_id,
+                                  s.lemma AS simple, s.level AS simple_level
+                           FROM lexicon l JOIN simple_words s
+                             ON s.pos = l.pos AND s.translation_ru IS NOT NULL
+                            AND lower(trim(l.translation_ru)) = lower(trim(s.translation_ru))
+                           WHERE l.simple_word_id IS NULL AND l.lemma != s.lemma
+                             AND l.level >= 3 AND s.level <= 2
+                             AND instr(l.translation_ru, ';') = 0
+                             AND l.pos IN ('n', 'adj', 'adv', 'v')""").fetchall()
+    for row in rows:
+        link(conn, row["hard"], row["pos"], row["hard_level"], row["simple_id"], row["simple"], row["simple_level"],
+             status="candidate", relation="synonym", confidence=0.5)
+    return len(rows)
+
+
+def main() -> int:
+    init_db()
+    data = json.loads(SEED.read_text(encoding="utf-8"))
+    with get_db() as conn:
+        words, links, skipped = seed_editorial(conn, data)
+        candidates = seed_candidates(conn)
+        # Multiword expressions (дәү әни, игътибар белән) have no corpus frequency and sat at C2 by default,
+        # which made every idiom the "hardest" word on the page. B1 is the editorial default until reviewed.
+        phrases = conn.execute("""UPDATE lexicon SET level=3, level_source='mwe-default', updated_at=?
+                                  WHERE lemma LIKE '% %' AND level_source='frequency-estimate'""",
+                               (int(time.time()),)).rowcount
+        totals = conn.execute("""SELECT (SELECT COUNT(*) FROM simple_words) AS simple,
+                                        (SELECT COUNT(*) FROM lexicon WHERE simple_word_id IS NOT NULL) AS linked,
+                                        (SELECT COUNT(*) FROM simplify) AS pairs""").fetchone()
+    print(f"[simple] простых слов: {words} загружено, всего {totals['simple']}")
+    print(f"[simple] редакторских связей: {links}; кандидатов по общему переводу: {candidates}")
+    print(f"[simple] леммы со ссылкой на простое слово: {totals['linked']}; пар в simplify: {totals['pairs']}")
+    print(f"[simple] устойчивых выражений переведено с C2 на B1 по умолчанию: {phrases}")
+    if skipped:
+        print(f"[simple] пропущено (нет в lexicon или многословные): {', '.join(skipped)}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

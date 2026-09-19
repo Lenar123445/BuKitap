@@ -13,13 +13,17 @@ MAX_PIXELS = 20_000_000
 MAX_BYTES = 10 * 1024 * 1024
 
 
+def _api_key():
+    return (settings.yandex_vision_api_key or settings.yandex_api_key).strip()
+
+
 def configured():
-    return bool(settings.yandex_api_key.strip() and settings.yandex_folder_id.strip())
+    return bool(_api_key() and settings.yandex_folder_id.strip())
 
 
 def recognize(image, *, transport=None):
     if not configured():
-        raise ValueError("Яндекс OCR не настроен: администратору нужно указать YANDEX_API_KEY и YANDEX_FOLDER_ID на сервере.")
+        raise ValueError("Яндекс OCR не настроен: на сервере нужны YANDEX_VISION_API_KEY (или YANDEX_API_KEY) и YANDEX_FOLDER_ID.")
     if image.width * image.height > MAX_PIXELS:
         raise ValueError("Яндекс OCR принимает изображения до 20 мегапикселей. Уменьшите изображение.")
     normalized = ImageOps.exif_transpose(image).convert("RGB")
@@ -32,7 +36,7 @@ def recognize(image, *, transport=None):
         content, mime_type = buffer.getvalue(), "image/jpeg"
     if len(content) > MAX_BYTES:
         raise ValueError("Файл для Яндекс OCR превышает 10 МБ. Уменьшите изображение.")
-    headers = {"Authorization": f"Api-Key {settings.yandex_api_key}",
+    headers = {"Authorization": f"Api-Key {_api_key()}",
                "x-folder-id": settings.yandex_folder_id, "x-data-logging-enabled": "false"}
     body = {"mimeType": mime_type, "languageCodes": ["tt", "ru"], "model": "page",
             "content": base64.b64encode(content).decode("ascii")}
