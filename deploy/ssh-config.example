@@ -1,0 +1,11 @@
+# Add this block to ~/.ssh/config ON THE LAPTOP.
+Host kitapbu
+    HostName 92.255.196.203
+    User ayzat
+    Port 2222
+    IdentityFile ~/.ssh/id_ed25519
+    IdentitiesOnly yes
+    ServerAliveInterval 30
+    ServerAliveCountMax 3
+    ExitOnForwardFailure yes
+    LocalForward 18000 127.0.0.1:8000

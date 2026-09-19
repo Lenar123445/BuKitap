@@ -1,0 +1,169 @@
+/* KITAPBU: deliberately small, dependency-free browser behaviour. */
+(() => {
+  'use strict';
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  let toastTimer;
+  const api = async (url, options = {}) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options.timeout || 90000);
+    const headers = new Headers(options.headers || {});
+    headers.set('Accept', 'application/json');
+    headers.set('X-CSRF-Token', csrf);
+    let body = options.body;
+    if (body && !(body instanceof FormData) && typeof body !== 'string') {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(body);
+    }
+    try {
+      const response = await fetch(url, { ...options, body, headers, credentials: 'same-origin', signal: controller.signal });
+      let result;
+      try { result = await response.json(); }
+      catch { throw new Error('Не удалось получить ответ. Попробуйте ещё раз.'); }
+      if (!response.ok) {
+        const detail = result.detail;
+        const message = typeof detail === 'string' ? detail :
+          Array.isArray(detail) ? detail.map(item => item.msg || 'Проверьте введённые данные').join('. ') :
+            'Не удалось выполнить действие. Попробуйте ещё раз.';
+        throw new Error(message);
+      }
+      return result;
+    } catch (error) {
+      if (error.name === 'AbortError') throw new Error('Ответ занял слишком много времени. Попробуйте ещё раз.');
+      if (error instanceof TypeError) throw new Error('Нет связи с приложением. Проверьте соединение и попробуйте ещё раз.');
+      throw error;
+    } finally { clearTimeout(timer); }
+  };
+  const toast = message => {
+    const node = document.getElementById('toast');
+    if (!node) return;
+    node.textContent = message;
+    node.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { node.hidden = true; }, 6500);
+  };
+  const busy = async (button, label, action) => {
+    if (button.disabled) return;
+    const oldText = button.textContent;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = label;
+    try { return await action(); }
+    finally {
+      button.textContent = oldText;
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  };
+  const openDialog = id => {
+    const dialog = document.getElementById(id);
+    if (dialog && !dialog.open) dialog.showModal();
+  };
+  const showError = (id, error) => {
+    const element = document.getElementById(id);
+    if (!element) return toast(error.message || String(error));
+    element.textContent = error.message || String(error);
+    element.hidden = false;
+  };
+  async function streamAdaptation(url, onEvent) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90000);
+    try {
+      const response = await fetch(url, { method: 'POST', credentials: 'same-origin',
+        headers: { 'X-CSRF-Token': csrf }, signal: controller.signal });
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Не удалось подобрать подсказки.');
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let pending = '';
+      let result;
+      while (true) {
+        const { value, done } = await reader.read();
+        pending += decoder.decode(value, { stream: !done });
+        const lines = pending.split('\n');
+        pending = lines.pop();
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event = JSON.parse(line);
+          if (event.type === 'error') throw new Error(event.detail);
+          if (event.type === 'result') result = event.result;
+          else onEvent(event);
+        }
+        if (done) break;
+      }
+      if (!result) throw new Error('Соединение прервалось. Попробуйте ещё раз.');
+      return result;
+    } catch (error) {
+      if (error.name === 'AbortError') throw new Error('Ответ занял слишком много времени. Попробуйте ещё раз.');
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+  window.Kitap = { api, toast, busy, openDialog, showError, streamAdaptation };
+  async function refreshProviderStatus() {
+    if (document.hidden) return;
+    try {
+      const status = await api('/api/status', { timeout: 10000 });
+      const notice = document.getElementById('provider-notice');
+      if (notice) notice.hidden = !status.offline;
+    } catch { /* Reading stays available while connectivity recovers. */ }
+  }
+  setInterval(refreshProviderStatus, 30000);
+
+  document.querySelectorAll('[data-open-dialog]').forEach(button => button.addEventListener('click', () => openDialog(button.dataset.openDialog)));
+  document.querySelectorAll('[data-open-upload]').forEach(button => button.addEventListener('click', () => openDialog('upload-dialog')));
+  document.querySelectorAll('[data-close-dialog]').forEach(button => button.addEventListener('click', () => button.closest('dialog')?.close()));
+  document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+  }));
+
+  let documentToOpen;
+  document.querySelectorAll('[data-read-doc]').forEach(link => link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    documentToOpen = Number(link.dataset.readDoc);
+    document.getElementById('session-document').textContent = link.dataset.docTitle;
+    document.getElementById('session-error').hidden = true;
+    openDialog('session-dialog');
+  }));
+  document.getElementById('session-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = event.submitter;
+    const isolated = new FormData(event.target).get('reading-mode') === 'isolated';
+    document.getElementById('session-error').hidden = true;
+    try {
+      await busy(button, 'Открываем…', async () => {
+        await api('/api/sessions', { method: 'POST', body: { doc_id: documentToOpen, isolated, restart: isolated } });
+        window.location.assign(`/read/${documentToOpen}`);
+      });
+    } catch (error) { showError('session-error', error); }
+  });
+
+  const fileInput = document.getElementById('upload-files');
+  fileInput?.addEventListener('change', () => {
+    const names = Array.from(fileInput.files).map(file => file.name);
+    document.getElementById('upload-file-list').textContent = names.join(' · ');
+  });
+  document.getElementById('upload-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.target;
+    const files = Array.from(fileInput.files);
+    const content = form.elements.text.value.trim();
+    document.getElementById('upload-error').hidden = true;
+    if (!files.length && !content) return showError('upload-error', new Error('Выберите файл или вставьте текст.'));
+    if (files.reduce((size, file) => size + file.size, 0) > 20 * 1024 * 1024) return showError('upload-error', new Error('Суммарный размер файлов должен быть не больше 20 МБ.'));
+    if (files.length && content) return showError('upload-error', new Error('Добавьте файлы или вставленный текст — по отдельности.'));
+    const payload = new FormData();
+    payload.append('title', form.elements.title.value.trim());
+    if (content) payload.append('text', content);
+    for (const file of files) payload.append('files', file);
+    try {
+      await busy(event.submitter, files.some(file => !/\.txt$/i.test(file.name)) ? 'Читаем страницы…' : 'Готовим текст…', async () => {
+        const result = await api('/api/documents', { method: 'POST', body: payload, timeout: 95000 });
+        window.location.assign(`/read/${result.doc_id}`);
+      });
+    } catch (error) { showError('upload-error', error); }
+  });
+})();

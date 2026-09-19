@@ -1,0 +1,21 @@
+[Unit]
+Description=KITAPBU adaptive Tatar reader
+After=network-online.target ollama.service
+Wants=ollama.service
+
+[Service]
+Type=simple
+User=ayzat
+Group=ayzat
+WorkingDirectory=/home/ayzat/projects/KITAPBU
+ExecStart=/home/ayzat/projects/KITAPBU/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Environment=OMP_NUM_THREADS=4
+Environment=MKL_NUM_THREADS=4
+Environment=TOKENIZERS_PARALLELISM=false
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

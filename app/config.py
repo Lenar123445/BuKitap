@@ -1,0 +1,56 @@
+"""Configuration shared by the server and maintenance scripts."""
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import secrets
+
+from dotenv import load_dotenv
+
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env")
+
+
+def _path(value: str) -> Path:
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else ROOT / path
+
+
+def _secret() -> str:
+    if os.getenv("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    directory = _path(os.getenv("DB_PATH", "data/app.db")).parent
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / ".session-secret"
+    try:
+        with open(path, "x", opener=lambda p, flags: os.open(p, flags, 0o600)) as file:
+            file.write(secrets.token_urlsafe(48))
+    except FileExistsError:
+        pass
+    return path.read_text().strip()
+
+
+@dataclass
+class Settings:
+    db_path: Path = field(default_factory=lambda: _path(os.getenv("DB_PATH", "data/app.db")))
+    secret_key: str = field(default_factory=_secret)
+    cookie_secure: bool = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+    llm_provider: str = os.getenv("LLM_PROVIDER", "mock")
+    llm_base_url: str = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8080/v1")
+    llm_model: str = os.getenv("LLM_MODEL", "local")
+    llm_timeout: float = float(os.getenv("LLM_TIMEOUT", "60"))
+    ollama_num_ctx: int = int(os.getenv("OLLAMA_NUM_CTX", "4096"))
+    ollama_num_thread: int = int(os.getenv("OLLAMA_NUM_THREAD", "8"))
+    ollama_num_gpu: int = int(os.getenv("OLLAMA_NUM_GPU", "0"))
+    ollama_num_batch: int = int(os.getenv("OLLAMA_NUM_BATCH", "128"))
+    ollama_keep_alive: str = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+    embedding_threads: int = int(os.getenv("EMBEDDING_THREADS", "4"))
+    yandex_api_key: str = os.getenv("YANDEX_API_KEY", "")
+    yandex_folder_id: str = os.getenv("YANDEX_FOLDER_ID", "")
+    apertium_bin: str = os.getenv("APERTIUM_BIN", "/usr/share/apertium/apertium-tat/tat.automorf.bin")
+    tesseract_lang: str = os.getenv("TESSERACT_LANG", "tat_cyrl")
+    max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "20"))
+    embeddings_enabled: bool = os.getenv("EMBEDDINGS_ENABLED", "false").lower() == "true"
+    embedding_model: str = os.getenv("EMBEDDING_MODEL", "sentence-transformers/LaBSE")
+
+
+settings = Settings()

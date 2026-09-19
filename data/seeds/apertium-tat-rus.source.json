@@ -1,0 +1,8 @@
+{
+  "url": "https://raw.githubusercontent.com/apertium/apertium-tat-rus/e5569234fce6effac8dbd0b68e08a1b52adf934f/apertium-tat-rus.tat-rus.dix",
+  "revision": "e5569234fce6effac8dbd0b68e08a1b52adf934f",
+  "source_sha256": "69e4bc4eea488ab2364f47f2d323a2797d4704609e530394fdc819b4b4e8580d",
+  "license": "GPL-3.0",
+  "entries": 5073,
+  "note": "Exact lemma/POS pairs; inflected-only entries excluded; no LLM translations."
+}

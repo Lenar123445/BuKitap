@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-shell library-shell">
+  <section class="library-hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <span class="eyebrow"><span class="accent-dash"></span> Татарский становится ближе</span>
+      <h1 id="hero-title">За каждой строчкой<br><em>новое понимание.</em></h1>
+      <p class="hero-description">Читайте истории на татарском. Разбирайтесь в незнакомых словах. Получайте столько подсказок, сколько нужно именно вам.</p>
+      <div class="hero-actions"><a class="btn btn-accent" href="#library">Выбрать историю <span aria-hidden="true">↗</span></a><button class="btn btn-text" type="button" data-open-upload>Загрузить свой текст <span aria-hidden="true">+</span></button></div>
+      <p class="hero-note"><span class="tiny-star" aria-hidden="true">✳</span> Не нужно понимать каждое слово, чтобы начать.</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <span class="art-orbit"></span><span class="art-flower">✳</span>
+      <div class="paper-back"></div>
+      <div class="paper-front"><div class="paper-label">БЕРЕНЧЕ АДЫМ / ПЕРВЫЙ ШАГ</div><p>Китап —<br>дөньяга<br><i>ачылган тәрәзә.</i></p><div class="paper-rule"></div><span>Книга — окно в мир.</span><div class="paper-number">01 <span>укыйбыз ↗</span></div></div>
+      <div class="art-note"><span>татарча</span><span class="note-arrow">→</span> понятно</div>
+    </div>
+  </section>
+  <section class="how-strip" aria-label="Как это работает">
+    <div><span class="step-number">01</span><p><strong>Читайте с интересом</strong><span>Истории вместо упражнений</span></p></div>
+    <div><span class="step-number">02</span><p><strong>Выделяйте непонятное</strong><span>Перевод и грамматика рядом</span></p></div>
+    <div><span class="step-number">03</span><p><strong>Находите свой темп</strong><span>Текст подстраивается под вас</span></p></div>
+  </section>
+  <section id="library" class="library-section" aria-labelledby="library-title">
+    <div class="section-heading"><div><span class="eyebrow">Кечкенә хикәяләр · Небольшие истории</span><h2 id="library-title">С чего начнём?</h2></div><span class="section-side-note">Выберите историю по настроению</span></div>
+    <div class="book-grid">
+      {% for doc in docs if doc.is_demo %}
+      <article class="book-card book-tone-{{ loop.index0 % 3 }}">
+        <a class="book-cover" href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %} aria-label="Читать {{ doc.title }}">
+          <span class="cover-category">УКУ ӨЧЕН / ДЛЯ ЧТЕНИЯ</span><span class="cover-art cover-art-{{ loop.index0 % 3 }}"><span></span><i></i><b></b></span><span class="cover-index">0{{ loop.index }}<span>✳</span></span>
+        </a>
+        <div class="book-details"><div class="book-meta"><span>Демо-история</span><span>{{ doc.page_count }} стр.</span></div><h3><a href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %}>{{ doc.title }}</a></h3><p>{{ doc.description or 'Небольшая история на татарском — с переводами, разбором слов и самопроверкой.' }}</p><a class="read-link" href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %}>Начать читать <span aria-hidden="true">↗</span></a></div>
+      </article>
+      {% else %}<p class="muted">Демо-истории появятся после начальной подготовки библиотеки.</p>{% endfor %}
+    </div>
+  </section>
+  {% set own_docs = docs|rejectattr('is_demo')|list %}
+  {% if own_docs %}
+  <section class="own-library" aria-labelledby="own-title"><div class="section-heading"><h2 id="own-title">Моя полка</h2><button class="btn btn-outline small-btn" type="button" data-open-upload>Добавить текст +</button></div><div class="own-book-list">{% for doc in own_docs %}<a href="/read/{{ doc.id }}" data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"><span class="own-book-icon" aria-hidden="true">▤</span><span><strong>{{ doc.title }}</strong><small>{{ doc.page_count }} стр.</small></span><span class="own-book-arrow" aria-hidden="true">↗</span></a>{% endfor %}</div></section>
+  {% endif %}
+  <section class="upload-banner"><div><span class="eyebrow">Ваша история, ваш выбор</span><h2>Уже есть что почитать?</h2><p>Добавьте PDF, фотографии страниц или просто текст.<br>Мы поможем разобраться в каждой строчке.</p></div><button class="btn btn-outline" type="button" data-open-upload>Добавить свой текст <span aria-hidden="true">+</span></button></section>
+</div>
+<dialog id="upload-dialog" class="app-dialog" aria-labelledby="upload-title"><button class="dialog-close icon-btn" data-close-dialog aria-label="Закрыть">×</button><span class="eyebrow">Пополнить библиотеку</span><h2 id="upload-title">Ваша следующая история</h2>
+  {% if user and not user.get('is_guest') %}
+  <form id="upload-form"><label class="field-label" for="upload-title-input">Название</label><input class="form-control" id="upload-title-input" name="title" maxlength="200" placeholder="Например, «Мой любимый рассказ»"><label class="upload-drop" for="upload-files"><span class="upload-symbol">↑</span><strong>Выберите файл или фотографии</strong><span>PDF, TXT, JPG, PNG, WEBP · до 20 МБ суммарно</span><input id="upload-files" type="file" name="files" accept=".pdf,.txt,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple></label><p id="upload-file-list" class="field-help"></p><div class="divider-label"><span>или вставьте текст</span></div><label for="upload-text" class="visually-hidden">Текст на татарском</label><textarea class="form-control" id="upload-text" name="text" rows="5" maxlength="200000" placeholder="Татарча текстны монда языгыз…"></textarea><p class="field-help">Пустая строка разделяет абзацы. Каждый файл PDF сохраняет свои страницы.</p><p id="upload-error" class="form-error" role="alert" hidden></p><button class="btn btn-accent w-100" type="submit">Добавить и читать <span aria-hidden="true">↗</span></button></form>
+  {% else %}<p>Войдите или создайте аккаунт, чтобы загружать свои тексты и сохранять прогресс чтения.</p><div class="dialog-actions"><a class="btn btn-accent" href="/register">Создать аккаунт</a><a class="btn btn-outline" href="/login">Войти</a></div>{% endif %}
+</dialog>
+<dialog id="session-dialog" class="app-dialog" aria-labelledby="session-title"><button class="dialog-close icon-btn" data-close-dialog aria-label="Закрыть">×</button><span class="eyebrow">Перед первой строчкой</span><h2 id="session-title">Как будем читать?</h2><p id="session-document" class="muted"></p><form id="session-form"><label class="choice-card"><input type="radio" name="reading-mode" value="global" checked><span><strong>В моём темпе</strong><small>Учтём ваш уровень и сохраним результаты в общем прогрессе.</small></span></label><label class="choice-card"><input type="radio" name="reading-mode" value="isolated"><span><strong>Начать эту историю с нуля</strong><small>Отдельное чтение с начальным уровнем. Общий прогресс сохранится.</small></span></label><p class="form-error" id="session-error" role="alert" hidden></p><button class="btn btn-accent w-100" type="submit">Открыть историю <span aria-hidden="true">↗</span></button></form></dialog>
+{% endblock %}

@@ -1,0 +1,1082 @@
+[
+  {
+    "lemma": "китап",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "книга",
+    "freq_rank": 1,
+    "source": "manual"
+  },
+  {
+    "lemma": "китапханә",
+    "pos": "n",
+    "level": 3,
+    "translation_ru": "библиотека",
+    "freq_rank": 2,
+    "source": "manual"
+  },
+  {
+    "lemma": "табигать",
+    "pos": "n",
+    "level": 4,
+    "translation_ru": "природа",
+    "freq_rank": 3,
+    "source": "manual"
+  },
+  {
+    "lemma": "урман",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "лес",
+    "freq_rank": 4,
+    "source": "manual"
+  },
+  {
+    "lemma": "елга",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "река",
+    "freq_rank": 5,
+    "source": "manual"
+  },
+  {
+    "lemma": "кош",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "птица",
+    "freq_rank": 6,
+    "source": "manual"
+  },
+  {
+    "lemma": "тәрәзә",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "окно",
+    "freq_rank": 7,
+    "source": "manual"
+  },
+  {
+    "lemma": "урам",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "улица",
+    "freq_rank": 8,
+    "source": "manual"
+  },
+  {
+    "lemma": "яңгыр",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "дождь",
+    "freq_rank": 9,
+    "source": "manual"
+  },
+  {
+    "lemma": "кояш",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "солнце",
+    "freq_rank": 10,
+    "source": "manual"
+  },
+  {
+    "lemma": "кыз",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "девочка",
+    "freq_rank": 11,
+    "source": "manual"
+  },
+  {
+    "lemma": "вакыт",
+    "pos": "n",
+    "level": 3,
+    "translation_ru": "время",
+    "freq_rank": 12,
+    "source": "manual"
+  },
+  {
+    "lemma": "көн",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "день",
+    "freq_rank": 13,
+    "source": "manual"
+  },
+  {
+    "lemma": "иртә",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "утро",
+    "freq_rank": 14,
+    "source": "manual"
+  },
+  {
+    "lemma": "иртән",
+    "pos": "adv",
+    "level": 1,
+    "translation_ru": "утром",
+    "freq_rank": 15,
+    "source": "manual"
+  },
+  {
+    "lemma": "кич",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "вечер",
+    "freq_rank": 16,
+    "source": "manual"
+  },
+  {
+    "lemma": "төш",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "полдень",
+    "freq_rank": 17,
+    "source": "manual"
+  },
+  {
+    "lemma": "дус",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "друг",
+    "freq_rank": 18,
+    "source": "manual"
+  },
+  {
+    "lemma": "кул",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "рука",
+    "freq_rank": 19,
+    "source": "manual"
+  },
+  {
+    "lemma": "бала",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "ребёнок",
+    "freq_rank": 20,
+    "source": "manual"
+  },
+  {
+    "lemma": "өй",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "дом",
+    "freq_rank": 21,
+    "source": "manual"
+  },
+  {
+    "lemma": "дөнья",
+    "pos": "n",
+    "level": 3,
+    "translation_ru": "мир",
+    "freq_rank": 22,
+    "source": "manual"
+  },
+  {
+    "lemma": "әни",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "мама",
+    "freq_rank": 23,
+    "source": "manual"
+  },
+  {
+    "lemma": "бабай",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "дедушка",
+    "freq_rank": 24,
+    "source": "manual"
+  },
+  {
+    "lemma": "әби",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "бабушка",
+    "freq_rank": 25,
+    "source": "manual"
+  },
+  {
+    "lemma": "онык",
+    "pos": "n",
+    "level": 3,
+    "translation_ru": "внук",
+    "freq_rank": 26,
+    "source": "manual"
+  },
+  {
+    "lemma": "агач",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "дерево",
+    "freq_rank": 27,
+    "source": "manual"
+  },
+  {
+    "lemma": "һава",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "воздух",
+    "freq_rank": 28,
+    "source": "manual"
+  },
+  {
+    "lemma": "сукмак",
+    "pos": "n",
+    "level": 4,
+    "translation_ru": "тропинка",
+    "freq_rank": 29,
+    "source": "manual"
+  },
+  {
+    "lemma": "су",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "вода",
+    "freq_rank": 30,
+    "source": "manual"
+  },
+  {
+    "lemma": "игътибар",
+    "pos": "n",
+    "level": 4,
+    "translation_ru": "внимание",
+    "freq_rank": 31,
+    "source": "manual"
+  },
+  {
+    "lemma": "сумка",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "сумка",
+    "freq_rank": 32,
+    "source": "manual"
+  },
+  {
+    "lemma": "алма",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "яблоко",
+    "freq_rank": 33,
+    "source": "manual"
+  },
+  {
+    "lemma": "юл",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "дорога",
+    "freq_rank": 34,
+    "source": "manual"
+  },
+  {
+    "lemma": "чүп",
+    "pos": "n",
+    "level": 3,
+    "translation_ru": "мусор",
+    "freq_rank": 35,
+    "source": "manual"
+  },
+  {
+    "lemma": "ярдәм",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "помощь",
+    "freq_rank": 36,
+    "source": "manual"
+  },
+  {
+    "lemma": "авыл",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "деревня",
+    "freq_rank": 37,
+    "source": "manual"
+  },
+  {
+    "lemma": "бакча",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "сад",
+    "freq_rank": 38,
+    "source": "manual"
+  },
+  {
+    "lemma": "чәчәк",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "цветок",
+    "freq_rank": 39,
+    "source": "manual"
+  },
+  {
+    "lemma": "рәхмәт",
+    "pos": "ij",
+    "level": 1,
+    "translation_ru": "спасибо",
+    "freq_rank": 40,
+    "source": "manual"
+  },
+  {
+    "lemma": "рәхмәт",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "благодарность",
+    "freq_rank": 41,
+    "source": "manual"
+  },
+  {
+    "lemma": "чәй",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "чай",
+    "freq_rank": 42,
+    "source": "manual"
+  },
+  {
+    "lemma": "өстәл",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "стол",
+    "freq_rank": 43,
+    "source": "manual"
+  },
+  {
+    "lemma": "икмәк",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "хлеб",
+    "freq_rank": 44,
+    "source": "manual"
+  },
+  {
+    "lemma": "бал",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "мёд",
+    "freq_rank": 45,
+    "source": "manual"
+  },
+  {
+    "lemma": "сорау",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "вопрос",
+    "freq_rank": 46,
+    "source": "manual"
+  },
+  {
+    "lemma": "күк",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "небо",
+    "freq_rank": 47,
+    "source": "manual"
+  },
+  {
+    "lemma": "йөз",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "лицо; поверхность",
+    "freq_rank": 48,
+    "source": "manual"
+  },
+  {
+    "lemma": "чак",
+    "pos": "n",
+    "level": 3,
+    "translation_ru": "пора",
+    "freq_rank": 49,
+    "source": "manual"
+  },
+  {
+    "lemma": "җәй",
+    "pos": "n",
+    "level": 1,
+    "translation_ru": "лето",
+    "freq_rank": 50,
+    "source": "manual"
+  },
+  {
+    "lemma": "җәйге",
+    "pos": "adj",
+    "level": 2,
+    "translation_ru": "летний",
+    "freq_rank": 51,
+    "source": "manual"
+  },
+  {
+    "lemma": "матур",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "красивый",
+    "freq_rank": 52,
+    "source": "manual"
+  },
+  {
+    "lemma": "яңа",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "новый",
+    "freq_rank": 53,
+    "source": "manual"
+  },
+  {
+    "lemma": "биек",
+    "pos": "adj",
+    "level": 2,
+    "translation_ru": "высокий",
+    "freq_rank": 54,
+    "source": "manual"
+  },
+  {
+    "lemma": "чиста",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "чистый",
+    "freq_rank": 55,
+    "source": "manual"
+  },
+  {
+    "lemma": "кечкенә",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "маленький",
+    "freq_rank": 56,
+    "source": "manual"
+  },
+  {
+    "lemma": "салкын",
+    "pos": "adj",
+    "level": 2,
+    "translation_ru": "холодный",
+    "freq_rank": 57,
+    "source": "manual"
+  },
+  {
+    "lemma": "зур",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "большой",
+    "freq_rank": 58,
+    "source": "manual"
+  },
+  {
+    "lemma": "кызыл",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "красный",
+    "freq_rank": 59,
+    "source": "manual"
+  },
+  {
+    "lemma": "сары",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "жёлтый",
+    "freq_rank": 60,
+    "source": "manual"
+  },
+  {
+    "lemma": "ак",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "белый",
+    "freq_rank": 61,
+    "source": "manual"
+  },
+  {
+    "lemma": "күңелле",
+    "pos": "adj",
+    "level": 3,
+    "translation_ru": "приятный; весёлый",
+    "freq_rank": 62,
+    "source": "manual"
+  },
+  {
+    "lemma": "яшь",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "молодой",
+    "freq_rank": 63,
+    "source": "manual"
+  },
+  {
+    "lemma": "аяз",
+    "pos": "adj",
+    "level": 3,
+    "translation_ru": "ясный",
+    "freq_rank": 64,
+    "source": "manual"
+  },
+  {
+    "lemma": "күп",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "много",
+    "freq_rank": 65,
+    "source": "manual"
+  },
+  {
+    "lemma": "күп",
+    "pos": "adv",
+    "level": 1,
+    "translation_ru": "много",
+    "freq_rank": 66,
+    "source": "manual"
+  },
+  {
+    "lemma": "бик",
+    "pos": "adv",
+    "level": 1,
+    "translation_ru": "очень",
+    "freq_rank": 67,
+    "source": "manual"
+  },
+  {
+    "lemma": "гаять",
+    "pos": "adv",
+    "level": 4,
+    "translation_ru": "очень",
+    "freq_rank": 68,
+    "source": "manual"
+  },
+  {
+    "lemma": "бергә",
+    "pos": "adv",
+    "level": 2,
+    "translation_ru": "вместе",
+    "freq_rank": 69,
+    "source": "manual"
+  },
+  {
+    "lemma": "иртәгә",
+    "pos": "adv",
+    "level": 1,
+    "translation_ru": "завтра",
+    "freq_rank": 70,
+    "source": "manual"
+  },
+  {
+    "lemma": "тагын",
+    "pos": "adv",
+    "level": 2,
+    "translation_ru": "снова",
+    "freq_rank": 71,
+    "source": "manual"
+  },
+  {
+    "lemma": "та",
+    "pos": "part",
+    "level": 1,
+    "translation_ru": "тоже",
+    "freq_rank": 72,
+    "source": "manual"
+  },
+  {
+    "lemma": "бар",
+    "pos": "adj",
+    "level": 1,
+    "translation_ru": "имеется",
+    "freq_rank": 73,
+    "source": "manual"
+  },
+  {
+    "lemma": "тиеш",
+    "pos": "adj",
+    "level": 3,
+    "translation_ru": "должен",
+    "freq_rank": 74,
+    "source": "manual"
+  },
+  {
+    "lemma": "белән",
+    "pos": "post",
+    "level": 1,
+    "translation_ru": "с",
+    "freq_rank": 75,
+    "source": "manual"
+  },
+  {
+    "lemma": "турында",
+    "pos": "post",
+    "level": 2,
+    "translation_ru": "о",
+    "freq_rank": 76,
+    "source": "manual"
+  },
+  {
+    "lemma": "янында",
+    "pos": "post",
+    "level": 3,
+    "translation_ru": "рядом с",
+    "freq_rank": 77,
+    "source": "manual"
+  },
+  {
+    "lemma": "төбендә",
+    "pos": "post",
+    "level": 3,
+    "translation_ru": "у основания",
+    "freq_rank": 78,
+    "source": "manual"
+  },
+  {
+    "lemma": "өчен",
+    "pos": "post",
+    "level": 1,
+    "translation_ru": "для",
+    "freq_rank": 79,
+    "source": "manual"
+  },
+  {
+    "lemma": "һәм",
+    "pos": "cnjcoo",
+    "level": 1,
+    "translation_ru": "и",
+    "freq_rank": 80,
+    "source": "manual"
+  },
+  {
+    "lemma": "ә",
+    "pos": "cnjcoo",
+    "level": 1,
+    "translation_ru": "а",
+    "freq_rank": 81,
+    "source": "manual"
+  },
+  {
+    "lemma": "ул",
+    "pos": "prn",
+    "level": 1,
+    "translation_ru": "он; она",
+    "freq_rank": 82,
+    "source": "manual"
+  },
+  {
+    "lemma": "алар",
+    "pos": "prn",
+    "level": 1,
+    "translation_ru": "они",
+    "freq_rank": 83,
+    "source": "manual"
+  },
+  {
+    "lemma": "бу",
+    "pos": "prn",
+    "level": 1,
+    "translation_ru": "этот",
+    "freq_rank": 84,
+    "source": "manual"
+  },
+  {
+    "lemma": "үз",
+    "pos": "prn",
+    "level": 2,
+    "translation_ru": "сам",
+    "freq_rank": 85,
+    "source": "manual"
+  },
+  {
+    "lemma": "и",
+    "pos": "cop",
+    "level": 1,
+    "translation_ru": "быть",
+    "freq_rank": 86,
+    "source": "manual"
+  },
+  {
+    "lemma": "без",
+    "pos": "prn",
+    "level": 1,
+    "translation_ru": "мы",
+    "freq_rank": 87,
+    "source": "manual"
+  },
+  {
+    "lemma": "бер",
+    "pos": "num",
+    "level": 1,
+    "translation_ru": "один",
+    "freq_rank": 88,
+    "source": "manual"
+  },
+  {
+    "lemma": "ике",
+    "pos": "num",
+    "level": 1,
+    "translation_ru": "два",
+    "freq_rank": 89,
+    "source": "manual"
+  },
+  {
+    "lemma": "өч",
+    "pos": "num",
+    "level": 1,
+    "translation_ru": "три",
+    "freq_rank": 90,
+    "source": "manual"
+  },
+  {
+    "lemma": "дүрт",
+    "pos": "num",
+    "level": 1,
+    "translation_ru": "четыре",
+    "freq_rank": 91,
+    "source": "manual"
+  },
+  {
+    "lemma": "икенче",
+    "pos": "num",
+    "level": 2,
+    "translation_ru": "второй",
+    "freq_rank": 92,
+    "source": "manual"
+  },
+  {
+    "lemma": "Әминә",
+    "pos": "np",
+    "level": 1,
+    "translation_ru": "Амина",
+    "freq_rank": 93,
+    "source": "manual"
+  },
+  {
+    "lemma": "Булат",
+    "pos": "np",
+    "level": 1,
+    "translation_ru": "Булат",
+    "freq_rank": 94,
+    "source": "manual"
+  },
+  {
+    "lemma": "кил",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "приходить",
+    "freq_rank": 95,
+    "source": "manual"
+  },
+  {
+    "lemma": "ал",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "брать",
+    "freq_rank": 96,
+    "source": "manual"
+  },
+  {
+    "lemma": "яз",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "писать",
+    "freq_rank": 97,
+    "source": "manual"
+  },
+  {
+    "lemma": "утыр",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "сидеть",
+    "freq_rank": 98,
+    "source": "manual"
+  },
+  {
+    "lemma": "яу",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "идти (об осадках)",
+    "freq_rank": 99,
+    "source": "manual"
+  },
+  {
+    "lemma": "иде",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "был",
+    "freq_rank": 100,
+    "source": "manual"
+  },
+  {
+    "lemma": "балкы",
+    "pos": "v",
+    "level": 4,
+    "translation_ru": "сиять",
+    "freq_rank": 101,
+    "source": "manual"
+  },
+  {
+    "lemma": "укы",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "читать",
+    "freq_rank": 102,
+    "source": "manual"
+  },
+  {
+    "lemma": "башла",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "начинать",
+    "freq_rank": 103,
+    "source": "manual"
+  },
+  {
+    "lemma": "оныт",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "забывать",
+    "freq_rank": 104,
+    "source": "manual"
+  },
+  {
+    "lemma": "җит",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "достигать",
+    "freq_rank": 105,
+    "source": "manual"
+  },
+  {
+    "lemma": "сөйләш",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "разговаривать",
+    "freq_rank": 106,
+    "source": "manual"
+  },
+  {
+    "lemma": "сөйлә",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "рассказывать",
+    "freq_rank": 107,
+    "source": "manual"
+  },
+  {
+    "lemma": "телә",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "хотеть",
+    "freq_rank": 108,
+    "source": "manual"
+  },
+  {
+    "lemma": "бул",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "быть",
+    "freq_rank": 109,
+    "source": "manual"
+  },
+  {
+    "lemma": "очраш",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "встречаться",
+    "freq_rank": 110,
+    "source": "manual"
+  },
+  {
+    "lemma": "бир",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "давать",
+    "freq_rank": 111,
+    "source": "manual"
+  },
+  {
+    "lemma": "сайла",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "выбирать",
+    "freq_rank": 112,
+    "source": "manual"
+  },
+  {
+    "lemma": "кайт",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "возвращаться",
+    "freq_rank": 113,
+    "source": "manual"
+  },
+  {
+    "lemma": "ач",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "открывать",
+    "freq_rank": 114,
+    "source": "manual"
+  },
+  {
+    "lemma": "ди",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "сказать",
+    "freq_rank": 115,
+    "source": "manual"
+  },
+  {
+    "lemma": "елмай",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "улыбаться",
+    "freq_rank": 116,
+    "source": "manual"
+  },
+  {
+    "lemma": "кит",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "уходить",
+    "freq_rank": 117,
+    "source": "manual"
+  },
+  {
+    "lemma": "сайра",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "петь (о птицах)",
+    "freq_rank": 118,
+    "source": "manual"
+  },
+  {
+    "lemma": "ак",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "течь",
+    "freq_rank": 119,
+    "source": "manual"
+  },
+  {
+    "lemma": "тукта",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "останавливаться",
+    "freq_rank": 120,
+    "source": "manual"
+  },
+  {
+    "lemma": "тыңла",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "слушать",
+    "freq_rank": 121,
+    "source": "manual"
+  },
+  {
+    "lemma": "ит",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "делать",
+    "freq_rank": 122,
+    "source": "manual"
+  },
+  {
+    "lemma": "ял",
+    "pos": "n",
+    "level": 2,
+    "translation_ru": "отдых",
+    "freq_rank": 123,
+    "source": "manual"
+  },
+  {
+    "lemma": "чыгар",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "вынимать",
+    "freq_rank": 124,
+    "source": "manual"
+  },
+  {
+    "lemma": "очрат",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "встречать",
+    "freq_rank": 125,
+    "source": "manual"
+  },
+  {
+    "lemma": "җый",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "собирать",
+    "freq_rank": 126,
+    "source": "manual"
+  },
+  {
+    "lemma": "яшә",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "жить",
+    "freq_rank": 127,
+    "source": "manual"
+  },
+  {
+    "lemma": "үс",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "расти",
+    "freq_rank": 128,
+    "source": "manual"
+  },
+  {
+    "lemma": "чык",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "выходить",
+    "freq_rank": 129,
+    "source": "manual"
+  },
+  {
+    "lemma": "сип",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "лить; поливать",
+    "freq_rank": 130,
+    "source": "manual"
+  },
+  {
+    "lemma": "әйт",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "говорить",
+    "freq_rank": 131,
+    "source": "manual"
+  },
+  {
+    "lemma": "эшлә",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "работать",
+    "freq_rank": 132,
+    "source": "manual"
+  },
+  {
+    "lemma": "эч",
+    "pos": "v",
+    "level": 1,
+    "translation_ru": "пить",
+    "freq_rank": 133,
+    "source": "manual"
+  },
+  {
+    "lemma": "кочакла",
+    "pos": "v",
+    "level": 3,
+    "translation_ru": "обнимать",
+    "freq_rank": 134,
+    "source": "manual"
+  },
+  {
+    "lemma": "оша",
+    "pos": "v",
+    "level": 2,
+    "translation_ru": "нравиться",
+    "freq_rank": 135,
+    "source": "manual"
+  }
+]

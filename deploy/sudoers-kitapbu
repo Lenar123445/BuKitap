@@ -1,0 +1,2 @@
+# Only these two services; no arbitrary commands or systemctl arguments.
+ayzat ALL=(root) NOPASSWD: /usr/bin/systemctl start kitapbu.service, /usr/bin/systemctl stop kitapbu.service, /usr/bin/systemctl restart kitapbu.service, /usr/bin/systemctl start ollama.service, /usr/bin/systemctl stop ollama.service, /usr/bin/systemctl restart ollama.service

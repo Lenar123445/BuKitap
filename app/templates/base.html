@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8f5">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="description" content="Читайте на татарском в своём темпе. Перевод, разбор слов и подсказки, которые подстраиваются под вас.">
+  <title>{% block title %}KITAPBU — Адаптив уку{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="/" aria-label="KITAPBU — библиотека">
+        <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 7c5-1 9 0 13 4 4-4 8-5 13-4v22c-5-1-9 0-13 3-4-3-8-4-13-3z"/><path d="M18 11v21M10 13l4 1m-4 5 4 1m8-6 4-1m-4 7 4-1"/></svg>
+        <span>KITAPBU<span class="brand-subtitle">адаптив уку</span></span>
+      </a>
+      <nav class="header-nav" aria-label="Основная навигация">
+        <a href="/" {% if request.url.path == '/' %}aria-current="page"{% endif %}>Библиотека</a>
+        {% if user %}
+          <a href="/profile" {% if request.url.path == '/profile' %}aria-current="page"{% endif %}>Мой прогресс</a>
+          <a class="user-chip" href="/profile"><span class="user-initial" aria-hidden="true">{{ user.login[:1]|upper }}</span><span class="user-name">{{ 'Гость' if user.get('is_guest') else user.login }}</span></a>
+        {% else %}<a class="btn btn-outline small-btn" href="/login">Войти <span aria-hidden="true">↗</span></a>{% endif %}
+      </nav>
+    </div>
+  </header>
+  <div id="provider-notice" class="provider-notice" role="status" {% if not provider_status or not provider_status.get('offline') %}hidden{% endif %}>Офлайн-режим · читаем со словарными и грамматическими подсказками.</div>
+  <main id="main">{% block content %}{% endblock %}</main>
+  {% block footer %}
+  <footer class="site-footer"><a class="footer-brand" href="/">KITAPBU</a><span>Татарча укыйбыз. Понимаем больше.</span><span class="footer-caption">По одной странице, в своём темпе.</span></footer>
+  {% endblock %}
+  <div id="toast" class="app-toast" role="status" aria-live="polite" hidden></div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
