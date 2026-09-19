@@ -35,6 +35,25 @@ def init_db() -> None:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(documents)")}
         if "description" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        for name, definition in (("audience", "TEXT NOT NULL DEFAULT 'adults'"),
+                                 ("content_rating", "TEXT NOT NULL DEFAULT 'unreviewed'")):
+            if name not in columns:
+                conn.execute(f"ALTER TABLE documents ADD COLUMN {name} {definition}")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(quiz_questions)")}
+        if "language" not in columns:
+            conn.execute("ALTER TABLE quiz_questions ADD COLUMN language TEXT NOT NULL DEFAULT 'tt'")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(lexicon)")}
+        for name, definition in (
+            ("simple_word_id", "INTEGER REFERENCES simple_words(id) ON DELETE SET NULL"),
+            ("level_source", "TEXT NOT NULL DEFAULT 'frequency-estimate'"),
+            ("level_reviewed", "INTEGER NOT NULL DEFAULT 0"),
+            ("mapping_status", "TEXT NOT NULL DEFAULT 'none'"),
+            ("mapping_relation", "TEXT NOT NULL DEFAULT 'synonym'"),
+        ):
+            if name not in columns:
+                conn.execute(f"ALTER TABLE lexicon ADD COLUMN {name} {definition}")
+        from app.account_schema import ensure_account_schema
+        ensure_account_schema(conn)
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS progress_events (
                 id INTEGER PRIMARY KEY,
@@ -47,9 +66,11 @@ def init_db() -> None:
             ) WITHOUT ROWID;
             CREATE UNIQUE INDEX IF NOT EXISTS idx_quiz_once
                 ON quiz_answers(session_id, question_id);
+            CREATE INDEX IF NOT EXISTS idx_lexicon_simple ON lexicon(simple_word_id);
+            CREATE INDEX IF NOT EXISTS idx_documents_owner_created ON documents(owner_id,created_at DESC,id DESC);
         """)
         conn.execute("INSERT OR IGNORE INTO app_meta VALUES('language_data_version','0')")
-        for table in ("lexicon", "simplify", "morph_rules"):
+        for table in ("lexicon", "simple_words", "simplify", "morph_rules"):
             for action in ("INSERT", "UPDATE", "DELETE"):
                 conn.execute(f"""CREATE TRIGGER IF NOT EXISTS revision_{table}_{action.lower()}
                     AFTER {action} ON {table} BEGIN

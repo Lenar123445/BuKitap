@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Администрирование — KITAPBU{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/accounts.css">{% endblock %}
+{% block content %}
+<div class="page-shell admin-shell">
+    <span class="eyebrow">Управление библиотекой</span><h1>Администрирование</h1>
+    {% if saved %}<div class="info-note" role="status">Изменения сохранены.</div>{% endif %}
+    <div class="admin-counts">{% for key,label in [('users','Читателей, включая гостей'),('documents','Текстов'),('lexicon','Лемм'),('simple_words','Простых слов')] %}<div class="account-card"><strong>{{ counts[key] }}</strong><span>{{ label }}</span></div>{% endfor %}</div>
+
+    <section class="admin-section" aria-labelledby="admin-docs"><h2 id="admin-docs">Тексты и возрастная модерация</h2>
+        <p class="muted">Детская группа видит только проверенные тексты с аудиторией «Для детей» или «Для всех». Прочитайте текст перед разрешением. Отметка не делает частную загрузку публичной.</p>
+        <div class="admin-records">{% for doc in documents %}<article class="account-card">
+            <h3><a href="/admin/documents/{{ doc.id }}">{{ doc.title or 'Без названия' }}</a></h3>
+            <p class="muted">№ {{ doc.id }} · {{ doc.page_count }} стр. · {{ 'Демонстрационная библиотека' if doc.is_demo else (doc.owner_login or 'Без владельца') }}</p>
+            <form method="post" action="/admin/documents/{{ doc.id }}/moderation" class="admin-edit-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label>Аудитория<select class="form-control" name="audience">{% for value,label in audiences.items() %}<option value="{{ value }}" {% if doc.audience == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+                <label>Проверка содержания<select class="form-control" name="content_rating">{% for value,label in [('unreviewed','Не проверен'),('safe','Подходит детям'),('mature','Для взрослых')] %}<option value="{{ value }}" {% if doc.content_rating == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+                <button class="btn btn-outline small-btn" type="submit">Сохранить</button>
+            </form>
+        </article>{% endfor %}</div>
+        {% if pages > 1 %}<nav class="account-actions" aria-label="Страницы текстов">{% if page > 1 %}<a href="/admin?page={{ page-1 }}" class="btn btn-outline">← Назад</a>{% endif %}<span>{{ page }} / {{ pages }}</span>{% if page < pages %}<a href="/admin?page={{ page+1 }}" class="btn btn-outline">Далее →</a>{% endif %}</nav>{% endif %}
+    </section>
+
+    <section class="admin-section" aria-labelledby="admin-lexicon"><h2 id="admin-lexicon">Уровни и простые слова</h2>
+        <p class="muted">Уровни по частотности — предварительная оценка. Сохранение отмечает уровень как проверенный вручную. Замены должны сохранять смысл; более общее слово может потерять детали.</p>
+        <form method="get" action="/admin" class="account-actions"><label class="visually-hidden" for="lexicon-query">Найти лемму или перевод</label><input class="form-control" id="lexicon-query" name="q" value="{{ q }}" maxlength="80" placeholder="Лемма или русский перевод"><button class="btn btn-outline" type="submit">Найти</button></form>
+        {% if q %}<details class="account-card"><summary>Простые слова по запросу (до 50): ID для связи</summary><ul>{% for word in simple_words %}<li><strong>{{ word.id }}</strong> — {{ word.lemma }} / {{ word.pos }} · {{ levels[word.level-1] }} · {{ word.translation_ru or 'Без перевода' }}</li>{% else %}<li>Не найдено. Попробуйте искать по простому слову или его переводу.</li>{% endfor %}</ul></details>
+        <div class="admin-records">{% for word in lexicon %}<article class="account-card"><h3>{{ word.lemma }} <small class="muted">{{ word.pos }} · {{ word.translation_ru or 'Без перевода' }}</small></h3>
+            <p class="muted">{{ 'Уровень проверен вручную' if word.level_reviewed else 'Уровень оценён автоматически' }}{% if word.simple_lemma %} · Замена: {{ word.simple_lemma }}{% endif %}</p>
+            <form method="post" action="/admin/lexicon" class="admin-edit-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="lemma" value="{{ word.lemma }}"><input type="hidden" name="pos" value="{{ word.pos }}">
+                <label>Уровень<select class="form-control" name="level">{% for label in levels %}<option value="{{ label }}" {% if loop.index == word.level %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+                <label>ID простого слова<input class="form-control" name="simple_word_id" type="number" min="1" value="{{ word.simple_word_id or '' }}" placeholder="Без замены"></label>
+                <label>Связь<select class="form-control" name="mapping_relation"><option value="synonym" {% if word.mapping_relation == 'synonym' %}selected{% endif %}>Синоним</option><option value="broader" {% if word.mapping_relation == 'broader' %}selected{% endif %}>Более общее слово</option></select></label>
+                <label>Проверка замены<select class="form-control" name="mapping_status">{% for value,label in [('none','Без замены'),('candidate','Кандидат'),('approved','Проверена')] %}<option value="{{ value }}" {% if word.mapping_status == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+                <button class="btn btn-outline small-btn" type="submit">Сохранить</button>
+            </form>
+        </article>{% else %}<p class="muted">Леммы не найдены.</p>{% endfor %}</div>{% endif %}
+    </section>
+
+    <section class="admin-section" aria-labelledby="admin-users"><h2 id="admin-users">Зарегистрированные читатели</h2><p class="muted">Последние 100 аккаунтов. Права администратора позволяют читать загруженные тексты для модерации и редактировать словарь.</p>
+        <div class="admin-records">{% for reader in users %}<article class="account-card admin-user"><div><strong>{{ reader.login }}</strong><span class="muted"> · {{ audiences.get(reader.audience,'Для взрослых') }} · {{ levels[(reader.level or 2)|int - 1] }}</span></div><form method="post" action="/admin/users/{{ reader.id }}/role" class="account-actions"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label class="visually-hidden" for="role-{{ reader.id }}">Роль {{ reader.login }}</label><select class="form-control" id="role-{{ reader.id }}" name="is_admin"><option value="0" {% if not reader.is_admin %}selected{% endif %}>Читатель</option><option value="1" {% if reader.is_admin %}selected{% endif %}>Администратор</option></select><button class="btn btn-outline small-btn" type="submit">Сохранить роль</button></form></article>{% endfor %}</div>
+    </section>
+    <details class="admin-section"><summary>Последние действия администраторов</summary><ul class="admin-events">{% for event in events %}<li>{{ event.login or 'CLI' }} · {{ event.action }} · {{ event.subject }}</li>{% else %}<li>Действий пока нет.</li>{% endfor %}</ul></details>
+</div>
+{% endblock %}

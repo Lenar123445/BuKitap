@@ -232,7 +232,7 @@ def test_grammar_has_one_correct_option_and_no_public_answer_key(database):
 def test_preseeded_comprehension_questions_gain_one_grammar_question(database, monkeypatch):
     with database() as conn:
         for axis in ("concrete", "gist"):
-            conn.execute("INSERT INTO quiz_questions(doc_id,page_no,axis,prompt,options,correct_id) VALUES(1,1,?,?,?,?)",
+            conn.execute("INSERT INTO quiz_questions(doc_id,page_no,axis,prompt,options,correct_id,language) VALUES(1,1,?,?,?,?,'ru')",
                          (axis, "Вопрос", json.dumps([{"id": "a", "text": "Ответ"}]), "a"))
     monkeypatch.setattr(quiz.analyze, "analyze_page", lambda *_: analysis("Китаплар", [token()]))
     questions = asyncio.run(quiz.ensure_questions(1, 1))

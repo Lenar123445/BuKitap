@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any
 
-from . import analyze, morph
+from . import analyze
 from .adapt import _tokens, embedding_vectors
 from .db import get_db
 from .llm.factory import get_provider
@@ -20,10 +20,11 @@ from .llm.prompts import prompt
 QUIZ_SCHEMA = {
     "type": "object", "required": ["questions"], "additionalProperties": False,
     "properties": {"questions": {"type": "array", "minItems": 2, "maxItems": 2, "items": {
-        "type": "object", "required": ["axis", "prompt", "options", "correct_id", "explanation"],
+        "type": "object", "required": ["axis", "prompt", "options", "correct_id", "explanation", "evidence_quote", "answer_quote"],
         "additionalProperties": False, "properties": {
             "axis": {"type": "string", "enum": ["concrete", "gist"]},
             "prompt": {"type": "string"}, "explanation": {"type": "string"},
+            "evidence_quote": {"type": "string"}, "answer_quote": {"type": "string"},
             "correct_id": {"type": "string", "enum": list("abcd")},
             "options": {"type": "array", "minItems": 4, "maxItems": 4, "items": {
                 "type": "object", "required": ["id", "text"], "additionalProperties": False,
@@ -40,7 +41,7 @@ def public_questions(questions: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _load_questions(conn, doc_id: int, page_no: int) -> list[dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM quiz_questions WHERE doc_id = ? AND page_no = ? ORDER BY id", (doc_id, page_no))
+    rows = conn.execute("SELECT * FROM quiz_questions WHERE doc_id = ? AND page_no = ? AND language='ru' ORDER BY id", (doc_id, page_no))
     result = []
     for row in rows:
         question = dict(row)
@@ -57,13 +58,18 @@ def load_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
 def _store_questions(doc_id: int, page_no: int, questions: list[dict]) -> list[dict]:
     with get_db() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        # Generation may finish after the owner deleted the document. These
+        # legacy tables have no document foreign key, so check under the write lock.
+        if conn.execute("""SELECT 1 FROM pages p JOIN documents d ON d.id=p.doc_id
+            WHERE p.doc_id=? AND p.page_no=?""", (doc_id, page_no)).fetchone() is None:
+            return []
         existing = _load_questions(conn, doc_id, page_no)
         axes = {q["axis"] for q in existing}
         for question in questions:
             if question["axis"] in axes:
                 continue
-            conn.execute("INSERT INTO quiz_questions (doc_id,page_no,axis,prompt,options,correct_id,explanation,generated_by,created_at) "
-                         "VALUES (?,?,?,?,?,?,?,?,?)", (doc_id, page_no, question["axis"], question["prompt"],
+            conn.execute("INSERT INTO quiz_questions (doc_id,page_no,axis,prompt,options,correct_id,explanation,generated_by,created_at,language) "
+                         "VALUES (?,?,?,?,?,?,?,?,?,'ru')", (doc_id, page_no, question["axis"], question["prompt"],
                           json.dumps(question["options"], ensure_ascii=False), question["correct_id"],
                           question["explanation"], question["generated_by"], int(time.time())))
             axes.add(question["axis"])
@@ -74,9 +80,9 @@ def grammar_question(analysis: dict[str, Any]) -> dict[str, Any] | None:
     with get_db() as conn:
         rules = {row["tag"]: dict(row) for row in conn.execute("SELECT * FROM morph_rules")}
     category_prompts = {
-        "число": "«{word}» сүзенең санын билгеләгез.",
-        "падеж": "«{word}» сүзенең килешен билгеләгез.",
-        "время": "«{word}» фигыленең заманын билгеләгез.",
+        "число": "В каком числе стоит слово «{word}»?",
+        "падеж": "В каком падеже стоит слово «{word}»?",
+        "время": "Какое время выражает глагол «{word}»?",
     }
     priority = ("<pl>", "<loc>", "<dat>", "<abl>", "<acc>", "<gen>", "<past>", "<pres>", "<sg>", "<nom>")
     tokens = [t for t in _tokens(analysis) if not t.get("unknown") and not t.get("ambiguous")]
@@ -92,11 +98,11 @@ def grammar_question(analysis: dict[str, Any]) -> dict[str, Any] | None:
             if len(same_category) != 1:
                 continue
             distractors = [r for t, r in sorted(rules.items()) if t != tag and r["category"] == category
-                           and r.get("title_tt") and r["title_tt"] != rule.get("title_tt")]
-            if not distractors or not rule.get("title_tt"):
+                           and r.get("title_ru") and r["title_ru"] != rule.get("title_ru")]
+            if not distractors or not rule.get("title_ru"):
                 continue
-            options = [{"id": "a", "text": rule["title_tt"]}]
-            options.extend({"id": chr(98 + i), "text": d["title_tt"]} for i, d in enumerate(distractors[:3]))
+            options = [{"id": "a", "text": rule["title_ru"]}]
+            options.extend({"id": chr(98 + i), "text": d["title_ru"]} for i, d in enumerate(distractors[:3]))
             random.SystemRandom().shuffle(options)
             explanation = rule["explanation_ru"]
             if rule.get("example_tt"):
@@ -113,12 +119,59 @@ def _normalize(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
-def _occurs(sequence: list[str], haystack: list[str]) -> bool:
-    return bool(sequence) and any(haystack[start:start + len(sequence)] == sequence for start in range(len(haystack) - len(sequence) + 1))
+def _russian_text(text: str, *, source: str = "", number_allowed: bool = False) -> bool:
+    """Reject obvious wrong-language output; allow exact Tatar source quotations.
+
+    Cyrillic alone cannot prove the language of a short answer. This check works
+    alongside Russian-only instructions and cross-lingual answer grounding.
+    """
+    for quote in re.findall(r"«([^»]+)»", text):
+        if quote in source:
+            text = text.replace(f"«{quote}»", " ")
+    letters = re.findall(r"[^\W\d_]", text, flags=re.UNICODE)
+    if not letters:
+        return number_allowed and bool(re.search(r"\d", text))
+    return all("а" <= letter.casefold() <= "я" or letter.casefold() == "ё" for letter in letters)
+
+
+def _cosine(left, right) -> float:
+    if len(left) != len(right) or not len(left):
+        return float("nan")
+    numerator = sum(float(a) * float(b) for a, b in zip(left, right))
+    denominator = math.sqrt(sum(float(a) ** 2 for a in left) * sum(float(b) ** 2 for b in right))
+    return numerator / denominator if denominator else float("nan")
+
+
+def _source_spans(quote: str, source: str) -> list[tuple[int, int]]:
+    """Use literal source text, not a model-generated paraphrase presented as evidence."""
+    if not quote:
+        return []
+    return [(match.start(), match.end()) for match in re.finditer(re.escape(quote), source)
+            if (match.start() == 0 or not (source[match.start() - 1].isalnum() and quote[0].isalnum()))
+            and (match.end() == len(source) or not (source[match.end()].isalnum() and quote[-1].isalnum()))]
+
+
+def _dictionary_answers(answer_quote: str, page_analysis: dict[str, Any]) -> set[str]:
+    """Only use a full single-token quote for an authoritative dictionary match."""
+    words = re.findall(r"\w+", answer_quote, re.UNICODE)
+    if len(words) != 1:
+        return set()
+    translations = set()
+    for token in _tokens(page_analysis):
+        if token.get("ambiguous") or token.get("unknown") or token.get("surface", "").casefold() != words[0].casefold():
+            continue
+        translation = token.get("translation_ru")
+        if translation:
+            translations.update(_normalize(item) for item in re.split(r"[;,/]", translation) if item.strip())
+    return translations
 
 
 def validate_question(question: Any, page_analysis: dict[str, Any]) -> dict[str, Any] | None:
-    """Reject unverifiable model questions instead of guessing their correctness."""
+    """Require literal source evidence and a semantically supported Russian answer.
+
+    Evidence and translations reduce hallucinations; embeddings are a confidence
+    filter, not a formal proof of a model's interpretation of the question.
+    """
     if not isinstance(question, dict) or question.get("axis") not in ("concrete", "gist"):
         return None
     options = question.get("options")
@@ -128,56 +181,64 @@ def validate_question(question: Any, page_analysis: dict[str, Any]) -> dict[str,
                and o["id"] and o["text"].strip() for o in options):
         return None
     ids = [o["id"] for o in options]
-    if len(set(ids)) != 4 or question.get("correct_id") not in ids:
+    if set(ids) != set("abcd") or question.get("correct_id") not in ids:
         return None
     if len({_normalize(o["text"]) for o in options}) != 4:
         return None
-    if not isinstance(question.get("prompt"), str) or not question["prompt"].strip():
+    if not isinstance(question.get("prompt"), str) or not 1 <= len(question["prompt"].strip()) <= 400:
         return None
-    if not isinstance(question.get("explanation"), str) or not question["explanation"].strip():
+    if not isinstance(question.get("explanation"), str) or not 1 <= len(question["explanation"].strip()) <= 600:
+        return None
+    source = page_analysis.get("text", "")
+    evidence = question.get("evidence_quote")
+    answer_quote = question.get("answer_quote")
+    if (not isinstance(source, str) or not isinstance(evidence, str) or not evidence.strip()
+            or not _source_spans(evidence, source) or len(evidence) > 800
+            or not isinstance(answer_quote, str)):
+        return None
+    if not _russian_text(question["prompt"], source=source) or not _russian_text(question["explanation"], source=source):
+        return None
+    if not re.search(r"\b(кто|кого|кому|кем|что|чем|чего|где|куда|откуда|когда|почему|зачем|как|како\w*|сколько|о\s+чём|выберите|определите)\b",
+                     question["prompt"].casefold()):
         return None
     texts = [o["text"].strip() for o in options]
+    if any(len(text) > 240 or not _russian_text(text, source=source, number_allowed=True) for text in texts):
+        return None
     correct_idx = ids.index(question["correct_id"])
     if question["axis"] == "concrete":
-        # One morphology process for all four options; offsets recover their boundaries.
-        joined = "\n".join(texts)
-        option_tokens = morph.analyze(joined)
-        sequences, cursor = [], 0
-        for text in texts:
-            sequences.append([(t.lemma or t.surface).casefold() for t in option_tokens if cursor <= t.start < cursor + len(text)])
-            cursor += len(text) + 1
-        page_tokens = _tokens(page_analysis)
-        page_lemmas = [(t.get("lemma") or t["surface"]).casefold() for t in page_tokens]
-        occurrences = [_occurs(seq, page_lemmas) for seq in sequences]
-        if not occurrences[correct_idx] or any(present for idx, present in enumerate(occurrences) if idx != correct_idx):
+        if not answer_quote.strip() or len(answer_quote) > 240 or not _source_spans(answer_quote, evidence):
             return None
-        explanation = None
-        for paragraph in page_analysis.get("paragraphs", []):
-            for sentence in paragraph.get("sentences", []):
-                sentence_lemmas = [(t.get("lemma") or t["surface"]).casefold() for t in page_tokens
-                                  if sentence["start"] <= t["start"] < sentence["end"]]
-                if _occurs(sequences[correct_idx], sentence_lemmas):
-                    explanation = f"Ответ есть в тексте: «{sentence['text']}»"
-                    break
-            if explanation:
-                break
-        if not explanation:
+        support = answer_quote
+    else:
+        support = evidence
+    vectors = embedding_vectors(texts + [support])
+    if vectors is None or len(vectors) != 5:
+        return None
+    similarities = [_cosine(vectors[4], vector) for vector in vectors[:4]]
+    if not all(math.isfinite(value) for value in similarities):
+        return None
+    dictionary_answers = _dictionary_answers(answer_quote, page_analysis) if question["axis"] == "concrete" else set()
+    dictionary_matches = [idx for idx, value in enumerate(texts) if _normalize(value) in dictionary_answers]
+    if dictionary_matches:
+        if dictionary_matches != [correct_idx]:
             return None
     else:
-        explanation = question["explanation"].strip()
-    vectors = embedding_vectors(texts)
-    if vectors is None:
-        return None
-    for idx, vector in enumerate(vectors):
+        threshold = 0.55 if question["axis"] == "concrete" else 0.4
+        others = [value for idx, value in enumerate(similarities) if idx != correct_idx]
+        if similarities[correct_idx] < threshold or similarities[correct_idx] - max(others) < 0.06:
+            return None
+    for idx, vector in enumerate(vectors[:4]):
         if idx == correct_idx:
             continue
-        cosine = sum(float(a) * float(b) for a, b in zip(vectors[correct_idx], vector))
+        cosine = _cosine(vectors[correct_idx], vector)
         if not math.isfinite(cosine) or cosine >= 0.9:
             return None
     shuffled = [{"id": o["id"], "text": o["text"].strip()} for o in options]
     random.SystemRandom().shuffle(shuffled)
     return {"axis": question["axis"], "prompt": question["prompt"].strip(), "options": shuffled,
-            "correct_id": question["correct_id"], "explanation": explanation, "generated_by": "llm"}
+            "correct_id": question["correct_id"],
+            "explanation": f"{question['explanation'].strip()} В тексте: «{evidence}»",
+            "generated_by": "llm"}
 
 
 async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
@@ -200,7 +261,7 @@ async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
         system = prompt("quiz")
         try:
             async with asyncio.timeout(60):
-                response = await get_provider().complete(system, f"ТЕКСТ: {page['raw_text']}", max_tokens=1024,
+                response = await get_provider().complete(system, f"Source text:\n{page['raw_text']}", max_tokens=1024,
                                                          temperature=0.2, json_schema=QUIZ_SCHEMA)
                 try:
                     payload = json.loads(response)

@@ -97,3 +97,16 @@ class QuizPreparation:
                 await self.worker
         self.pending.clear()
         self.queue.clear()
+
+    def forget_document(self, doc_id: int):
+        """Drop speculative work after an owner deletes an uploaded document."""
+        for key in list(self.queue):
+            if key[0] == doc_id:
+                self.queue.pop(key, None)
+                self.pending.discard(key)
+        for key in list(self.finished):
+            if key[0] == doc_id:
+                self.finished.pop(key, None)
+        for key in list(self.windows):
+            if key[1] == doc_id:
+                self.windows.pop(key, None)

@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 import json
 import logging
+import math
 from pathlib import Path
 import sqlite3
 import time
@@ -161,6 +162,10 @@ def accessible_document(doc_id: int, user: dict | None) -> dict:
         row = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
     if not row or (not row["is_demo"] and (not user or row["owner_id"] != user["id"])):
         raise HTTPException(404, "Текст не найден или недоступен.")
+    if user and user.get("audience") == "children" and not (
+        row["content_rating"] == "safe" and row["audience"] in {"all", "children"}
+    ):
+        raise HTTPException(404, "Этот текст пока не доступен в детском режиме.")
     return dict(row)
 
 
@@ -187,7 +192,6 @@ def get_session(user_id: int, doc_id: int, *, isolated: bool | None = None, rest
 
 async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> dict:
     from app.analyze import analyze_page
-    from app.adapt import adapt_page
     from app.scoring import knobs
     document = accessible_document(doc_id,user)
     if not 1 <= page_no <= document["page_count"]:
@@ -196,11 +200,11 @@ async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> di
     analysis = await run_in_threadpool(analyze_page,doc_id,page_no)
     with get_db() as conn:
         conn.execute("UPDATE reading_sessions SET last_page=? WHERE id=?", (page_no,state["id"]))
-        total = conn.execute("SELECT COUNT(*) FROM quiz_questions WHERE doc_id=? AND page_no=?", (doc_id,page_no)).fetchone()[0]
+        total = conn.execute("SELECT COUNT(*) FROM quiz_questions WHERE doc_id=? AND page_no=? AND language='ru'", (doc_id,page_no)).fetchone()[0]
         answered = conn.execute("""SELECT COUNT(*) FROM quiz_answers a JOIN quiz_questions q ON q.id=a.question_id
-            WHERE a.session_id=? AND q.doc_id=? AND q.page_no=?""", (state["id"],doc_id,page_no)).fetchone()[0]
-    # On later pages the updated axes directly control gloss density and morphology.
-    adaptation = await adapt_page(doc_id,page_no,user["id"],state) if page_no > 1 else None
+            WHERE a.session_id=? AND q.doc_id=? AND q.page_no=? AND q.language='ru'""", (state["id"],doc_id,page_no)).fetchone()[0]
+    # Deliver the text immediately; the browser requests adaptation independently.
+    adaptation = None
     quiz_status = quiz_jobs.visit(user["id"], doc_id, page_no, document["page_count"]) if quiz_jobs is not None else "unavailable"
     return dict(document=document,page_no=page_no,page_count=document["page_count"],analysis=analysis,
                 state=state,knobs=knobs(state),adaptation=adaptation,quiz_status=quiz_status,
@@ -208,12 +212,30 @@ async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> di
 
 
 @app.get("/", response_class=HTMLResponse)
-def library(request: Request):
+def library(request: Request, page: int = 1, audience: str | None = None):
     user = auth.current_user(request)
+    audience = audience or (user.get("audience", "adults") if user else "all")
+    if audience not in {"all", "children", "adults", "seniors"}:
+        audience = "all"
+    if user and user.get("audience") == "children":
+        audience = "children"
+    condition, params = "1=1", []
+    if audience == "children":
+        condition = "content_rating='safe' AND audience IN ('all','children')"
+    elif audience != "all":
+        condition = "audience IN ('all',?)"
+        params = [audience]
+    page_size = 8
     with get_db() as conn:
-        rows = conn.execute("SELECT * FROM documents WHERE is_demo=1 OR owner_id=? ORDER BY is_demo DESC,created_at DESC,id",
-                            (user["id"] if user else -1,)).fetchall()
-    return render(request,"library.html",docs=[dict(r) for r in rows])
+        demos = conn.execute(f"SELECT * FROM documents WHERE is_demo=1 AND {condition} ORDER BY id", params).fetchall()
+        owner = user["id"] if user else -1
+        total = conn.execute(f"SELECT COUNT(*) FROM documents WHERE is_demo=0 AND owner_id=? AND {condition}", [owner,*params]).fetchone()[0]
+        pages = max(1, math.ceil(total / page_size))
+        page = max(1, min(page, pages))
+        uploads = conn.execute(f"""SELECT * FROM documents WHERE is_demo=0 AND owner_id=? AND {condition}
+            ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""", [owner,*params,page_size,(page-1)*page_size]).fetchall()
+    return render(request,"library.html",docs=[dict(r) for r in [*demos,*uploads]],
+                  page=page,pages=pages,total=total,page_size=page_size,audience=audience,ocr_provider=settings.ocr_provider)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -236,33 +258,15 @@ async def authenticate(request: Request, action: str):
         request.session.clear()
         return RedirectResponse("/",303)
     try:
-        handler = auth.register if action == "register" else auth.login_user
-        await run_in_threadpool(handler,request,str(form.get("login","")),str(form.get("password","")))
+        if action == "register":
+            user = await run_in_threadpool(auth.register,request,str(form.get("login","")),str(form.get("password","")),
+                level=str(form.get("level","")),audience=str(form.get("audience","adults")),
+                placement_mode=str(form.get("placement_mode","test")))
+        else:
+            user = await run_in_threadpool(auth.login_user,request,str(form.get("login","")),str(form.get("password","")))
     except ValueError as exc:
         return render(request,"auth.html",400,mode=action,error=str(exc))
-    return RedirectResponse("/",303)
-
-
-@app.get("/profile", response_class=HTMLResponse)
-def profile(request: Request):
-    user = auth.ensure_user(request)
-    with get_db() as conn:
-        state = dict(conn.execute("SELECT * FROM user_state WHERE user_id=?", (user["id"],)).fetchone())
-        sessions = [dict(row) for row in conn.execute("""SELECT s.*,d.title,d.page_count FROM reading_sessions s
-            JOIN documents d ON d.id=s.doc_id WHERE s.user_id=? ORDER BY s.created_at DESC""", (user["id"],))]
-    return render(request,"profile.html",state=state,sessions=sessions)
-
-
-@app.post("/profile/reset")
-async def reset_progress(request: Request):
-    form = await request.form()
-    auth.check_csrf(request,str(form.get("csrf_token","")))
-    user = auth.ensure_user(request)
-    with get_db() as conn:
-        conn.execute("""UPDATE user_state SET level=2,rate_concrete=.5,rate_gist=.5,rate_grammar=.5,
-            attempts_concrete=0,attempts_gist=0,attempts_grammar=0,updated_at=? WHERE user_id=?""", (int(time.time()),user["id"]))
-        conn.execute("INSERT INTO progress_events(user_id,event,ts) VALUES(?,'reset_global',?)", (user["id"],int(time.time())))
-    return RedirectResponse("/profile",303)
+    return RedirectResponse("/placement" if action == "register" and not user["placement_completed"] else "/",303)
 
 
 @app.get("/read/{doc_id}", response_class=HTMLResponse)
@@ -299,9 +303,15 @@ async def upload_document(request: Request):
     from app.ingest import extract_pages
     auth.check_csrf(request)
     user = auth.ensure_user(request)
+    if user.get("audience") == "children":
+        raise HTTPException(403,"В детском режиме доступны тексты, проверенные администратором. Попросите взрослого загрузить и проверить новый рассказ.")
     form = await request.form(max_files=30,max_fields=8,max_part_size=settings.max_upload_mb * 1024 * 1024)
     files = form.getlist("files")
     title = str(form.get("title","")).strip()[:160]
+    ocr_provider = str(form.get("ocr_provider",settings.ocr_provider))
+    if ocr_provider not in {"yandex", "tesseract"}:
+        await form.close()
+        raise HTTPException(422,"Выберите способ распознавания текста.")
     pasted = str(form.get("text","")).strip()
     pages, source_type, size = [], "text", len(pasted.encode())
     try:
@@ -317,7 +327,7 @@ async def upload_document(request: Request):
             size += len(content)
             if size > settings.max_upload_mb * 1024 * 1024:
                 raise HTTPException(413,f"Общий размер файлов не должен превышать {settings.max_upload_mb} МБ.")
-            pages.extend(await run_in_threadpool(extract_pages,file.filename,content))
+            pages.extend(await run_in_threadpool(extract_pages,file.filename,content,ocr_provider))
             if len(pages) > 100:
                 raise HTTPException(422,"За один раз можно загрузить до 100 страниц.")
             title = title or Path(file.filename).stem[:160]
@@ -339,6 +349,24 @@ async def upload_document(request: Request):
         conn.executemany("INSERT INTO pages VALUES(?,?,?)", [(doc_id,n,text) for n,text in enumerate(pages,1)])
     get_session(user["id"],doc_id)
     return {"doc_id":doc_id,"page_count":len(pages)}
+
+
+@app.delete("/api/documents/{doc_id}")
+def delete_document(request: Request, doc_id: int):
+    auth.check_csrf(request)
+    user = auth.ensure_user(request)
+    with get_db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT owner_id,is_demo FROM documents WHERE id=?", (doc_id,)).fetchone()
+        if not row or row["is_demo"] or row["owner_id"] != user["id"]:
+            raise HTTPException(404,"Загруженный текст не найден.")
+        # These historical cache tables predate foreign keys; remove them explicitly.
+        conn.execute("DELETE FROM quiz_questions WHERE doc_id=?", (doc_id,))
+        conn.execute("DELETE FROM adaptations WHERE doc_id=?", (doc_id,))
+        conn.execute("DELETE FROM page_analysis WHERE doc_id=?", (doc_id,))
+        conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+    request.app.state.quiz_jobs.forget_document(doc_id)
+    return {"deleted":True,"doc_id":doc_id}
 
 
 class SelectionRange(BaseModel):
@@ -510,3 +538,7 @@ def health():
     with get_db() as conn:
         conn.execute("SELECT 1")
     return {"status":"ok","app":"KITAPBU"}
+
+
+from app.account_routes import router as account_router
+app.include_router(account_router)

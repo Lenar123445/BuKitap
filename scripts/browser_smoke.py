@@ -22,7 +22,7 @@ def main():
         base = f'http://127.0.0.1:{port}'
         database = Path(temporary)/'app.db'
         with open(Path(temporary)/'server.log','w+') as log:
-            server = subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env={**os.environ,'DB_PATH':str(database),'LLM_PROVIDER':'mock','EMBEDDINGS_ENABLED':'false','AI_TOKEN_ACTIVE':'false','AI_API_TOKEN':''},stdout=log,stderr=log)
+            server = subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env={**os.environ,'DB_PATH':str(database),'LLM_PROVIDER':'mock','MORPH_PROVIDER':'apertium','EMBEDDINGS_ENABLED':'false','AI_TOKEN_ACTIVE':'false','AI_API_TOKEN':'','YANDEX_API_KEY':'','YANDEX_FOLDER_ID':'','OCR_PROVIDER':'tesseract'},stdout=log,stderr=log)
             try:
                 for _ in range(100):
                     try:
@@ -86,6 +86,14 @@ def exercise(base,database):
         assert any(url.endswith('/api/quiz/1/1') for url in quiz_requests), 'Questions must load while reading'
         requests_before_quiz=len(quiz_requests)
         page.locator('#next-page').click()
+        intro=page.locator('.quiz-intro').bounding_box()
+        dialog=page.locator('#quiz-dialog').bounding_box()
+        page.mouse.move(intro['x']+30,intro['y']+12)
+        page.mouse.down()
+        page.mouse.move(dialog['x']-20,intro['y']+12,steps=10)
+        page.mouse.up()
+        expect(page.locator('#quiz-dialog')).to_be_visible()
+        page.evaluate('window.getSelection().removeAllRanges()')
         page.get_by_role('button',name='Попробовать ↗').click()
         expect(page.locator('.quiz-option').first).to_be_visible()
         assert len(quiz_requests)==requests_before_quiz, 'A ready quiz should open from the prefetched cache'
@@ -102,13 +110,25 @@ def exercise(base,database):
         expect(page.locator('#score-gist')).to_have_text('35%')
         expect(page.locator('#score-grammar')).to_have_text('65%')
         expect(page.locator('#reading-state')).to_have_text('Оригинал с подсказками')
+        page.locator('#page-jump').fill('1')
+        page.locator('#page-jump-form button').click()
+        expect(page.locator('#page-number')).to_have_text('1')
+        page.locator('#next-page-direct').click()
+        expect(page.locator('#page-number')).to_have_text('2')
+        expect(page.locator('#quiz-dialog')).to_be_hidden()
         print('Reader and quiz passed',flush=True)
         page.goto(base+'/register')
         page.locator('#login').fill('browser_reader')
         page.locator('#password').fill('browser-test-pass-123')
+        if page.locator('[name=placement_mode][value=manual]').count():
+            page.locator('[name=placement_mode][value=manual]').check()
+            page.locator('[name=level]').select_option('A2')
         page.locator('.auth-submit').click()
         expect(page.locator('.user-name')).to_have_text('browser_reader')
         page.get_by_role('button',name='Загрузить свой текст').click()
+        page.locator('#upload-ocr').select_option('yandex')
+        expect(page.locator('#upload-ocr-note')).to_contain_text('отправляются в Яндекс')
+        page.locator('#upload-ocr').select_option('tesseract')
         page.locator('#upload-title-input').fill('Мой рассказ')
         page.locator('#upload-text').fill('Китаплар матур. Балалар китап укый.')
         page.locator('#upload-form button[type=submit]').click()
@@ -128,6 +148,28 @@ def exercise(base,database):
             page.locator('#upload-form button[type=submit]').click()
             expect(page.locator('#reading-text')).to_contain_text('Әминә китап укый',timeout=30000)
         print('Registration, text upload and real scanned PDF passed',flush=True)
+        with sqlite3.connect(database) as db:
+            owner=db.execute('SELECT id FROM users WHERE login=?',('browser_reader',)).fetchone()[0]
+            for number in range(9):
+                title=('ОченьДлинноеНазваниеБезПробелов'*7) if number==8 else f'История для полки {number}'
+                cursor=db.execute('INSERT INTO documents(owner_id,title,source_type,page_count,created_at) VALUES(?,?,?,?,?)',(owner,title,'text',1,int(time.time())+number+1))
+                db.execute('INSERT INTO pages(doc_id,page_no,raw_text) VALUES(?,?,?)',(cursor.lastrowid,1,'Китаплар матур.'))
+        page.goto(base)
+        expect(page.locator('.own-book-row')).to_have_count(8)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),'Desktop title overflow'
+        page.locator('#shelf-page').fill('2')
+        page.locator('.shelf-pagination button[type=submit]').click()
+        expect(page.locator('#shelf-page')).to_have_value('2')
+        page.locator('.shelf-pagination a[rel=prev]').click()
+        delete=page.locator('[data-delete-doc]').first
+        deleted_id=int(delete.get_attribute('data-delete-doc'))
+        delete.click()
+        page.locator('#delete-document-form button[type=submit]').click()
+        expect(page.locator('#delete-document-dialog')).to_be_hidden()
+        with sqlite3.connect(database) as db:
+            assert db.execute('SELECT COUNT(*) FROM documents WHERE id=?',(deleted_id,)).fetchone()[0]==0
+            assert db.execute('SELECT COUNT(*) FROM pages WHERE doc_id=?',(deleted_id,)).fetchone()[0]==0
+        print('Shelf pagination and deletion passed',flush=True)
         page.goto(base)
         page.locator('.read-link[data-read-doc="1"]').click()
         page.locator('input[value=isolated]').check()
@@ -150,9 +192,15 @@ def exercise(base,database):
         expect(page.locator('.user-name')).to_have_text('browser_reader')
         mobile=browser.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
         mobile.on('pageerror',lambda e: errors.append(str(e)))
+        with sqlite3.connect(database) as db:
+            db.execute('UPDATE documents SET title=? WHERE id=1',('ОченьДлинноеНазваниеБезПробелов'*7,))
         mobile.goto(base+'/read/1')
         expect(mobile.locator('#reading-text .word').first).to_be_visible()
         assert mobile.evaluate('document.documentElement.scrollWidth <= innerWidth'),'Mobile horizontal overflow'
+        mobile.locator('#reading-text .word').first.click()
+        expect(mobile.locator('#selection-menu')).to_be_visible()
+        menu=mobile.locator('#selection-menu').bounding_box()
+        assert menu['x']>=0 and menu['y']>=0 and menu['x']+menu['width']<=390 and menu['y']+menu['height']<=844,'Selection menu outside viewport'
         mobile.screenshot(path=str(artifacts/'reader-mobile.png'),full_page=True)
         assert not errors,errors
         browser.close()

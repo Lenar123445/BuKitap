@@ -20,6 +20,9 @@
   let pageCount = Number(data.page_count || data.document?.page_count) || 1;
   let activeSelection = null;
   let selectionTimer;
+  let menuAnchor;
+  let adaptationTimer;
+  let adaptationController;
   let pageLoading = false;
   let pageEpoch = 0;
   let drawerEpoch = 0;
@@ -129,7 +132,10 @@
     $('bottom-counter').textContent = `${pageNo} / ${pageCount}`;
     $('reading-progress-fill').style.width = `${(pageNo / pageCount) * 100}%`;
     $('previous-page').disabled = pageNo <= 1;
-    $('next-page').textContent = pageNo >= pageCount ? 'Завершить ✓' : 'Дальше →';
+    $('next-page').textContent = pageNo >= pageCount ? 'Завершить с вопросами ✓' : 'Далее с вопросами →';
+    $('next-page-direct').textContent = pageNo >= pageCount ? 'Завершить без вопросов' : 'Далее без вопросов →';
+    $('page-jump').value = pageNo;
+    $('page-jump').max = pageCount;
     updateScores(data.state);
     clearAdaptation();
     if (data.adaptation) renderAdaptation(data.adaptation);
@@ -213,6 +219,10 @@
     if (adapted.knobs) data.knobs = adapted.knobs;
   }
   async function adaptPage() {
+    clearTimeout(adaptationTimer);
+    if ($('adapt-page').disabled) return;
+    const controller = new AbortController();
+    adaptationController = controller;
     const epoch = pageEpoch;
     const requestOriginal = originalEpoch;
     await busy($('adapt-page'), 'Подбираем подсказки…', async () => {
@@ -228,9 +238,10 @@
             panel.append(paragraph);
             panel.hidden = false;
           }
-        });
+        }, { signal: controller.signal });
         if (epoch === pageEpoch && requestOriginal === originalEpoch) { data.adaptation = result; renderAdaptation(result); }
-      } catch (error) { if (epoch === pageEpoch) showNotice(error.message); }
+      } catch (error) { if (!controller.signal.aborted && epoch === pageEpoch) showNotice(error.message); }
+      finally { if (adaptationController === controller) adaptationController = null; }
     });
   }
   function selectionContext(start, end) {
@@ -258,13 +269,21 @@
     range.setEnd(node, offset);
     return Number(paragraph.dataset.start) + cpLength(range.toString());
   }
-  function placeMenu(rect, keyboard = false) {
+  function placeMenu(anchor, keyboard = false) {
+    menuAnchor = anchor;
+    const rect = anchor.getBoundingClientRect();
     menu.hidden = false;
     const width = menu.offsetWidth;
     const height = menu.offsetHeight;
-    const left = Math.max(8, Math.min(innerWidth - width - 8, rect.left + rect.width / 2 - width / 2));
-    const top = Math.max(window.scrollY + 6, rect.top + window.scrollY - height - 10);
-    menu.style.left = `${left + window.scrollX}px`;
+    const viewport = window.visualViewport;
+    const x = viewport?.offsetLeft || 0;
+    const y = viewport?.offsetTop || 0;
+    const viewportWidth = viewport?.width || innerWidth;
+    const viewportHeight = viewport?.height || innerHeight;
+    const left = Math.max(x + 8, Math.min(x + viewportWidth - width - 8, rect.left + rect.width / 2 - width / 2));
+    const preferredTop = rect.top - height - 10 < y + 8 ? rect.bottom + 10 : rect.top - height - 10;
+    const top = Math.max(y + 8, Math.min(y + viewportHeight - height - 8, preferredTop));
+    menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     if (keyboard) menu.querySelector('button').focus({ preventScroll: true });
   }
@@ -278,7 +297,7 @@
     const start = offsetInParagraph(startParagraph, range.startContainer, range.startOffset);
     const end = offsetInParagraph(endParagraph, range.endContainer, range.endOffset);
     activeSelection = selectionContext(start, end);
-    if (activeSelection) placeMenu(range.getBoundingClientRect());
+    if (activeSelection) placeMenu(range.cloneRange());
   }
   textRoot.addEventListener('click', event => {
     const selected = window.getSelection();
@@ -286,13 +305,13 @@
     const word = event.target.closest('.word');
     if (!word) return hideMenu();
     activeSelection = selectionContext(Number(word.dataset.offset), Number(word.dataset.end));
-    if (activeSelection) placeMenu(word.getBoundingClientRect());
+    if (activeSelection) placeMenu(word);
   });
   textRoot.addEventListener('keydown', event => {
     if ((event.key !== 'Enter' && event.key !== ' ') || !event.target.matches('.word')) return;
     event.preventDefault();
     activeSelection = selectionContext(Number(event.target.dataset.offset), Number(event.target.dataset.end));
-    if (activeSelection) placeMenu(event.target.getBoundingClientRect(), true);
+    if (activeSelection) placeMenu(event.target, true);
   });
   document.addEventListener('selectionchange', () => {
     clearTimeout(selectionTimer);
@@ -391,17 +410,27 @@
   menu.querySelectorAll('[data-selection-action]').forEach(button => button.addEventListener('click', () => selectionAction(button.dataset.selectionAction)));
   $('close-drawer').addEventListener('click', closeDrawer);
   $('adapt-page').addEventListener('click', adaptPage);
-  $('restore-original').addEventListener('click', () => { data.adaptation = null; clearAdaptation(); toast('Вы читаете оригинальный текст.'); });
+  $('restore-original').addEventListener('click', () => {
+    clearTimeout(adaptationTimer);
+    adaptationController?.abort();
+    data.adaptation = null;
+    clearAdaptation();
+    toast('Вы читаете оригинальный текст.');
+  });
 
   async function loadPage(number, automaticAdaptation = true) {
-    if (pageLoading || number < 1 || number > pageCount) return;
+    if (pageLoading || !Number.isInteger(number) || number < 1 || number > pageCount || number === pageNo) return;
     pageLoading = true;
     pageEpoch += 1;
+    clearTimeout(adaptationTimer);
+    adaptationController?.abort();
     $('next-page').disabled = true;
+    $('next-page-direct').disabled = true;
     $('previous-page').disabled = true;
+    $('page-jump-form').querySelector('button').disabled = true;
     closeDrawer();
     hideMenu();
-    showNotice('Открываем следующую страницу…');
+    showNotice(`Открываем страницу ${number}…`);
     try {
       const next = await api(`/api/pages/${docId}/${number}`);
       data = next;
@@ -414,12 +443,15 @@
       prepareQuiz();
       history.pushState({ page: pageNo }, '', `/read/${docId}?page=${pageNo}`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (automaticAdaptation && !data.adaptation) await adaptPage();
-    } catch (error) { showNotice(error.message); }
+      if (automaticAdaptation && !data.adaptation) adaptationTimer = setTimeout(adaptPage, 700);
+    } catch (error) { showNotice(error.message); prepareQuiz(); }
     finally {
       pageLoading = false;
       $('next-page').disabled = false;
+      $('next-page-direct').disabled = false;
       $('previous-page').disabled = pageNo <= 1;
+      $('page-jump-form').querySelector('button').disabled = false;
+      $('page-jump').value = pageNo;
     }
   }
   function nextDestination() {
@@ -507,9 +539,9 @@
     const question = quiz.questions[quiz.index];
     const axisLabels = { concrete: 'Лексика и детали', gist: 'Общий смысл', grammar: 'Грамматика' };
     resetQuizScreen(question.prompt, `${quiz.index + 1} / ${quiz.questions.length} · ${axisLabels[question.axis] || 'Понимание'}`);
-    $('quiz-title').lang = 'tt';
+    $('quiz-title').lang = 'ru';
     const options = create('div', 'quiz-options');
-    options.lang = 'tt';
+    options.lang = 'ru';
     for (const option of question.options || []) {
       const button = create('button', 'quiz-option', option.text);
       button.type = 'button'; button.dataset.option = option.id;
@@ -579,7 +611,12 @@
   $('quiz-close').addEventListener('click', () => $('quiz-dialog').close());
   $('quiz-dialog').addEventListener('close', () => { waitingForQuiz = false; });
   $('next-page').addEventListener('click', openQuiz);
+  $('next-page-direct').addEventListener('click', () => { if (!pageLoading) nextDestination(); });
   $('previous-page').addEventListener('click', () => loadPage(pageNo - 1, false));
+  $('page-jump-form').addEventListener('submit', event => {
+    event.preventDefault();
+    if (event.target.reportValidity()) loadPage(Number($('page-jump').value));
+  });
   $('font-increase').addEventListener('click', () => changeFont(1));
   $('font-decrease').addEventListener('click', () => changeFont(-1));
   function changeFont(delta) {
@@ -596,7 +633,12 @@
     if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); loadPage(pageNo - 1, false); }
   });
   window.addEventListener('popstate', () => { window.location.reload(); });
-  window.addEventListener('resize', hideMenu);
+  const repositionMenu = () => { if (!menu.hidden && menuAnchor) placeMenu(menuAnchor); };
+  window.addEventListener('resize', repositionMenu);
+  window.addEventListener('scroll', repositionMenu, { passive: true });
+  window.visualViewport?.addEventListener('resize', repositionMenu);
+  window.visualViewport?.addEventListener('scroll', repositionMenu);
   renderPage();
   prepareQuiz();
+  if (pageNo > 1 && !data.adaptation) adaptationTimer = setTimeout(adaptPage, 700);
 })();

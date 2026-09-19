@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Подобрать уровень — KITAPBU{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/accounts.css">{% endblock %}
+{% block content %}
+<div class="page-shell placement-shell">
+    <span class="eyebrow">Начнём в вашем темпе</span><h1>Какой татарский<br><em>вам уже знаком?</em></h1>
+    <p>Десять коротких вопросов помогут выбрать стартовую сложность. Не знаете ответ — так и отметьте, угадывать не нужно.</p>
+    <div class="info-note">Это приблизительный подбор уровня A1–C1, а не экзамен CEFR. Знакомый вам уровень, в том числе C2, можно <a href="/profile">указать в профиле</a>.</div>
+    <form method="post" action="/placement">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% for question in questions %}<fieldset class="placement-question account-card">
+            <legend>{{ loop.index }}. {{ question.prompt }}</legend>
+            {% for option in question.options %}<label class="account-choice"><input type="radio" name="{{ question.id }}" value="{{ loop.index0 }}" required> {{ option }}</label>{% endfor %}
+            <label class="account-choice muted"><input type="radio" name="{{ question.id }}" value="unknown" required> Не знаю</label>
+        </fieldset>{% endfor %}
+        <div class="account-actions"><button type="submit" class="btn btn-accent">Подобрать мой уровень ↗</button><a class="btn btn-outline" href="/profile">Указать уровень вручную</a></div>
+    </form>
+</div>
+{% endblock %}

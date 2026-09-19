@@ -9,6 +9,16 @@ PRAGMA foreign_keys = ON;
 -- ЛЕКСИКА И ПРАВИЛА
 -- ============================================================
 
+CREATE TABLE IF NOT EXISTS simple_words (
+  id INTEGER PRIMARY KEY,
+  lemma TEXT NOT NULL,
+  pos TEXT NOT NULL,
+  level INTEGER NOT NULL CHECK(level IN (1,2)),
+  translation_ru TEXT,
+  source TEXT,
+  UNIQUE(lemma,pos)
+);
+
 CREATE TABLE IF NOT EXISTS lexicon (
   lemma          TEXT    NOT NULL,
   pos            TEXT    NOT NULL,
@@ -19,6 +29,11 @@ CREATE TABLE IF NOT EXISTS lexicon (
   morph_weight   REAL    DEFAULT 0,            -- средн. число аффиксальных тегов
   source         TEXT,                         -- 'wiki' | 'yandex' | 'manual' | 'apertium-tat-rus@revision'
   updated_at     INTEGER,
+  simple_word_id INTEGER REFERENCES simple_words(id) ON DELETE SET NULL,
+  level_source TEXT NOT NULL DEFAULT 'frequency-estimate',
+  level_reviewed INTEGER NOT NULL DEFAULT 0,
+  mapping_status TEXT NOT NULL DEFAULT 'none',
+  mapping_relation TEXT NOT NULL DEFAULT 'synonym',
   PRIMARY KEY (lemma, pos)
 ) WITHOUT ROWID;
 
@@ -110,6 +125,8 @@ CREATE TABLE IF NOT EXISTS documents (
   source_type TEXT,                            -- 'pdf' | 'image' | 'text'
   page_count  INTEGER DEFAULT 0,
   is_demo     INTEGER DEFAULT 0,
+  audience    TEXT NOT NULL DEFAULT 'adults',
+  content_rating TEXT NOT NULL DEFAULT 'unreviewed',
   created_at  INTEGER
 );
 
@@ -159,6 +176,7 @@ CREATE TABLE IF NOT EXISTS quiz_questions (
   correct_id   TEXT,
   explanation  TEXT,
   generated_by TEXT,                           -- 'llm' | 'rules'
+  language     TEXT NOT NULL DEFAULT 'tt',
   created_at   INTEGER
 );
 

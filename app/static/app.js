@@ -64,8 +64,11 @@
     element.textContent = error.message || String(error);
     element.hidden = false;
   };
-  async function streamAdaptation(url, onEvent) {
+  async function streamAdaptation(url, onEvent, options = {}) {
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    options.signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => controller.abort(), 90000);
     try {
       const response = await fetch(url, { method: 'POST', credentials: 'same-origin',
@@ -97,7 +100,10 @@
     } catch (error) {
       if (error.name === 'AbortError') throw new Error('Ответ занял слишком много времени. Попробуйте ещё раз.');
       throw error;
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', cancel);
+    }
   }
   window.Kitap = { api, toast, busy, openDialog, showError, streamAdaptation };
   async function refreshProviderStatus() {
@@ -118,11 +124,41 @@
   document.querySelectorAll('[data-open-dialog]').forEach(button => button.addEventListener('click', () => openDialog(button.dataset.openDialog)));
   document.querySelectorAll('[data-open-upload]').forEach(button => button.addEventListener('click', () => openDialog('upload-dialog')));
   document.querySelectorAll('[data-close-dialog]').forEach(button => button.addEventListener('click', () => button.closest('dialog')?.close()));
-  document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('click', event => {
-    if (event.target !== dialog) return;
-    const bounds = dialog.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+  document.querySelectorAll('dialog').forEach(dialog => {
+    let startedOutside = false;
+    const outside = event => {
+      const bounds = dialog.getBoundingClientRect();
+      return event.target === dialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom);
+    };
+    // A text selection may start in a dialog and end on its backdrop.
+    // Only a deliberate backdrop press and release dismisses the dialog.
+    dialog.addEventListener('pointerdown', event => { startedOutside = outside(event); });
+    dialog.addEventListener('pointercancel', () => { startedOutside = false; });
+    dialog.addEventListener('close', () => { startedOutside = false; });
+    dialog.addEventListener('click', event => {
+      const shouldClose = startedOutside && outside(event);
+      startedOutside = false;
+      if (shouldClose) dialog.close();
+    });
+  });
+
+  let documentToDelete;
+  document.querySelectorAll('[data-delete-doc]').forEach(button => button.addEventListener('click', () => {
+    documentToDelete = Number(button.dataset.deleteDoc);
+    document.getElementById('delete-document-name').textContent = button.dataset.docTitle;
+    document.getElementById('delete-document-error').hidden = true;
+    openDialog('delete-document-dialog');
   }));
+  document.getElementById('delete-document-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    document.getElementById('delete-document-error').hidden = true;
+    try {
+      await busy(event.submitter, 'Удаляем…', async () => {
+        await api(`/api/documents/${documentToDelete}`, { method: 'DELETE' });
+        window.location.reload();
+      });
+    } catch (error) { showError('delete-document-error', error); }
+  });
 
   let documentToOpen;
   document.querySelectorAll('[data-read-doc]').forEach(link => link.addEventListener('click', event => {
@@ -147,6 +183,11 @@
   });
 
   const fileInput = document.getElementById('upload-files');
+  document.getElementById('upload-ocr')?.addEventListener('change', event => {
+    document.getElementById('upload-ocr-note').textContent = event.target.value === 'yandex'
+      ? 'Изображения и страницы сканов отправляются в Яндекс для распознавания.'
+      : 'Фотографии и сканы распознаются на компьютере, где запущено приложение.';
+  });
   fileInput?.addEventListener('change', () => {
     const names = Array.from(fileInput.files).map(file => file.name);
     document.getElementById('upload-file-list').textContent = names.join(' · ');
@@ -162,6 +203,7 @@
     if (files.length && content) return showError('upload-error', new Error('Добавьте файлы или вставленный текст — по отдельности.'));
     const payload = new FormData();
     payload.append('title', form.elements.title.value.trim());
+    payload.append('ocr_provider', form.elements.ocr_provider.value);
     if (content) payload.append('text', content);
     for (const file of files) payload.append('files', file);
     try {

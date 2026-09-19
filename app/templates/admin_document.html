@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Проверка текста — KITAPBU{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/accounts.css">{% endblock %}
+{% block content %}
+<div class="page-shell placement-shell">
+    <a class="back-link" href="/admin">← К модерации</a><h1 style="overflow-wrap:anywhere">{{ document.title or 'Без названия' }}</h1>
+    <p class="muted">Исходный текст · страница {{ page }} из {{ document.page_count }}</p>
+    <article class="account-card admin-preview-card"><div class="admin-preview">{{ text }}</div></article>
+    <nav class="account-actions" aria-label="Проверка страниц">{% if page > 1 %}<a class="btn btn-outline" href="?page={{ page-1 }}">← Назад</a>{% endif %}{% if page < document.page_count %}<a class="btn btn-accent" href="?page={{ page+1 }}">Следующая страница →</a>{% endif %}</nav>
+</div>
+{% endblock %}
