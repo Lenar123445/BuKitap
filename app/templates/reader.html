@@ -1,23 +1,89 @@
 {% extends "base.html" %}
 {% block title %}{{ document.title }} — KITAPBU{% endblock %}
 {% block body_class %}reader-page{% endblock %}
-{% block head %}<script src="/static/reader.js" defer></script>{% endblock %}
+{% block head %}
+<script src="/static/reader.js" defer></script>{% endblock %}
 {% block footer %}{% endblock %}
 {% block content %}
 <div class="reader-shell">
-  <aside class="reader-sidebar"><a class="back-link" href="/">← Все истории</a><div class="sidebar-section"><span class="eyebrow">Сейчас читаем</span><h2>{{ document.title }}</h2><p><span id="sidebar-page">{{ page_no }}</span> / {{ document.page_count }} страниц</p><div class="reading-progress"><span id="reading-progress-fill"></span></div></div><div class="sidebar-section"><span class="eyebrow">Ваш темп</span><div class="reader-level"><span id="reader-level">A2</span><small id="session-mode">Подсказки подстраиваются</small></div><div class="mini-axis"><span>Лексика</span><b id="score-concrete">50%</b><i><span id="bar-concrete"></span></i></div><div class="mini-axis"><span>Смысл</span><b id="score-gist">50%</b><i><span id="bar-gist"></span></i></div><div class="mini-axis"><span>Грамматика</span><b id="score-grammar">50%</b><i><span id="bar-grammar"></span></i></div><p class="sidebar-note">Самопроверка помогает подобрать подсказки для следующей страницы.</p></div><div class="sidebar-tip"><span aria-hidden="true">✳</span><p>Непонятное слово?<br><strong>Нажмите или выделите.</strong><br>Поможем разобраться.</p></div></aside>
-  <div class="reading-workspace"><div class="reading-topline"><a class="back-link mobile-back" href="/">← Библиотека</a><span class="eyebrow">Татарча укыйбыз</span><span class="page-counter">Страница <b id="page-number">{{ page_no }}</b> из <span id="page-count">{{ document.page_count }}</span></span></div><header class="reading-heading"><h1>{{ document.title }}</h1><div class="reading-subtitle"><span class="reading-state" id="reading-state">Оригинальный текст</span><span class="reading-language">Татарский · Татарча</span></div></header>
-  <div class="reading-toolbar"><div><button class="btn btn-accent small-btn" id="adapt-page" type="button"><span aria-hidden="true">✳</span> Упростить страницу</button><button class="btn btn-text small-btn" id="restore-original" type="button">К оригиналу</button></div><div class="text-settings" aria-label="Размер текста"><button id="font-decrease" class="icon-btn" type="button" aria-label="Уменьшить текст">A−</button><button id="font-increase" class="icon-btn" type="button" aria-label="Увеличить текст">A+</button></div></div>
-  <div id="reader-notice" class="reader-notice" role="status" hidden></div>
-  <section id="adaptation-panel" class="adaptation-panel" aria-label="Адаптированный текст" hidden></section>
-  <article id="reading-text" class="reading-text" lang="tt" aria-label="Текст истории">{% for paragraph in initial_data.analysis.paragraphs %}<p>{{ paragraph.text }}</p>{% endfor %}</article>
-  <noscript><p class="info-note">Для перевода, разбора слов и самопроверки включите JavaScript в браузере.</p></noscript>
-  <div id="page-glosses" class="page-glosses" hidden></div>
-  <div class="reading-bottom"><p class="reading-legend"><span class="legend-word">Подчёркнутые слова</span> — чуть сложнее. Нажмите, чтобы понять.</p><nav class="page-navigation" aria-label="Страницы истории"><button class="btn btn-outline" id="previous-page" type="button"><span aria-hidden="true">←</span> Назад</button><span id="bottom-counter">{{ page_no }} / {{ document.page_count }}</span><button class="btn btn-accent" id="next-page" type="button">Дальше <span aria-hidden="true">→</span></button></nav><p class="reading-footer-note">Не спешите. Каждая понятная строчка — уже шаг вперёд.</p></div>
+  <aside class="reader-sidebar"><a class="back-link" href="/">← Все истории</a>
+    <div class="sidebar-section"><span class="eyebrow">Сейчас читаем</span>
+      <h2>{{ document.title }}</h2>
+      <p><span id="sidebar-page">{{ page_no }}</span> / {{ document.page_count }} страниц</p>
+      <div class="reading-progress"><span id="reading-progress-fill"></span></div>
+    </div>
+    <div class="sidebar-section"><span class="eyebrow">Ваш темп</span>
+      <div class="reader-level"><span id="reader-level">A2</span><small id="session-mode">Подсказки
+          подстраиваются</small></div>
+      <div class="mini-axis"><span>Лексика</span><b id="score-concrete">50%</b><i><span id="bar-concrete"></span></i>
+      </div>
+      <div class="mini-axis"><span>Смысл</span><b id="score-gist">50%</b><i><span id="bar-gist"></span></i></div>
+      <div class="mini-axis"><span>Грамматика</span><b id="score-grammar">50%</b><i><span id="bar-grammar"></span></i>
+      </div>
+      <p class="sidebar-note">Самопроверка помогает подобрать подсказки для следующей страницы.</p>
+    </div>
+    <div class="sidebar-tip"><span aria-hidden="true">✿</span>
+      <p>Непонятное слово?<br><strong>Нажмите или выделите.</strong><br>Поможем разобраться.</p>
+    </div>
+  </aside>
+  <div class="reading-workspace">
+    <div class="reading-topline"><a class="back-link mobile-back" href="/">← Библиотека</a><span class="eyebrow">Татарча
+        укыйбыз</span><span class="page-counter">Страница <b id="page-number">{{ page_no }}</b> из <span
+          id="page-count">{{ document.page_count }}</span></span></div>
+    <header class="reading-heading">
+      <h1>{{ document.title }}</h1>
+      <div class="reading-subtitle"><span class="reading-state" id="reading-state">Оригинальный текст</span><span
+          class="reading-language">Татарский · Татарча</span></div>
+    </header>
+    <div class="reading-toolbar">
+      <div><button class="btn btn-accent small-btn" id="adapt-page" type="button"><span aria-hidden="true">✳</span>
+          Упростить страницу</button><button class="btn btn-text small-btn" id="restore-original" type="button">К
+          оригиналу</button></div>
+      <div class="text-settings" aria-label="Размер текста"><button id="font-decrease" class="icon-btn" type="button"
+          aria-label="Уменьшить текст">A−</button><button id="font-increase" class="icon-btn" type="button"
+          aria-label="Увеличить текст">A+</button></div>
+    </div>
+    <div id="reader-notice" class="reader-notice" role="status" hidden></div>
+    <section id="adaptation-panel" class="adaptation-panel" aria-label="Адаптированный текст" hidden></section>
+    <article id="reading-text" class="reading-text" lang="tt" aria-label="Текст истории">{% for paragraph in
+      initial_data.analysis.paragraphs %}<p>{{ paragraph.text }}</p>{% endfor %}</article>
+    <noscript>
+      <p class="info-note">Для перевода, разбора слов и самопроверки включите JavaScript в браузере.</p>
+    </noscript>
+    <div id="page-glosses" class="page-glosses" hidden></div>
+    <div class="reading-bottom">
+      <p class="reading-legend"><span class="legend-word">Подчёркнутые слова</span> — чуть сложнее. Нажмите, чтобы
+        понять.</p>
+      <nav class="page-navigation" aria-label="Страницы истории"><button class="btn btn-outline" id="previous-page"
+          type="button"><span aria-hidden="true">←</span> Назад</button><span id="bottom-counter">{{ page_no }} / {{
+          document.page_count }}</span><button class="btn btn-accent" id="next-page" type="button">Дальше <span
+            aria-hidden="true">→</span></button></nav>
+      <p class="reading-footer-note">Не спешите. Каждая понятная строчка — уже шаг вперёд.</p>
+    </div>
   </div>
 </div>
-<div id="selection-menu" class="selection-menu" role="toolbar" aria-label="Действия с выделенным текстом" hidden><button type="button" data-selection-action="translate">Перевести</button><button type="button" data-selection-action="simplify">Упростить</button><button type="button" data-selection-action="morph">Разбор</button><button type="button" data-selection-action="comment">Комментарий</button></div>
-<section id="result-drawer" class="result-drawer" role="region" aria-labelledby="drawer-title" hidden><div class="drawer-inner"><header class="drawer-header"><div><span class="eyebrow" id="drawer-eyebrow">Разбираемся вместе</span><h2 id="drawer-title" tabindex="-1">Перевод</h2></div><button class="icon-btn drawer-close" id="close-drawer" type="button" aria-label="Закрыть подсказку">×</button></header><div id="drawer-content" aria-live="polite"></div></div></section>
-<dialog id="quiz-dialog" class="app-dialog quiz-dialog" aria-labelledby="quiz-title"><button class="dialog-close icon-btn" id="quiz-close" type="button" aria-label="Закрыть самопроверку">×</button><span class="eyebrow" id="quiz-eyebrow">Маленькая пауза</span><h2 id="quiz-title">Проверим понимание?</h2><div id="quiz-content"></div><div id="quiz-footer" class="quiz-footer"></div></dialog>
+<div id="selection-menu" class="selection-menu" role="toolbar" aria-label="Действия с выделенным текстом" hidden><button
+    type="button" data-selection-action="translate">Перевести</button><button type="button"
+    data-selection-action="simplify">Упростить</button><button type="button"
+    data-selection-action="morph">Разбор</button><button type="button"
+    data-selection-action="comment">Комментарий</button></div>
+<section id="result-drawer" class="result-drawer" role="region" aria-labelledby="drawer-title" hidden>
+  <div class="drawer-inner">
+    <header class="drawer-header">
+      <div><span class="eyebrow" id="drawer-eyebrow">Разбираемся вместе</span>
+        <h2 id="drawer-title" tabindex="-1">Перевод</h2>
+      </div><button class="icon-btn drawer-close" id="close-drawer" type="button"
+        aria-label="Закрыть подсказку">×</button>
+    </header>
+    <div id="drawer-content" aria-live="polite"></div>
+  </div>
+</section>
+<dialog id="quiz-dialog" class="app-dialog quiz-dialog" aria-labelledby="quiz-title"><button
+    class="dialog-close icon-btn" id="quiz-close" type="button" aria-label="Закрыть самопроверку">×</button><span
+    class="eyebrow" id="quiz-eyebrow">Маленькая пауза</span>
+  <h2 id="quiz-title">Проверим понимание?</h2>
+  <div id="quiz-content"></div>
+  <div id="quiz-footer" class="quiz-footer"></div>
+</dialog>
 <script id="reader-data" type="application/json">{{ initial_data|tojson }}</script>
 {% endblock %}

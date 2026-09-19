@@ -7,10 +7,10 @@
       <h1 id="hero-title">За каждой строчкой<br><em>новое понимание.</em></h1>
       <p class="hero-description">Читайте истории на татарском. Разбирайтесь в незнакомых словах. Получайте столько подсказок, сколько нужно именно вам.</p>
       <div class="hero-actions"><a class="btn btn-accent" href="#library">Выбрать историю <span aria-hidden="true">↗</span></a><button class="btn btn-text" type="button" data-open-upload>Загрузить свой текст <span aria-hidden="true">+</span></button></div>
-      <p class="hero-note"><span class="tiny-star" aria-hidden="true">✳</span> Не нужно понимать каждое слово, чтобы начать.</p>
+      <p class="hero-note"><span class="tiny-star" aria-hidden="true">✿</span> Не нужно понимать каждое слово, чтобы начать.</p>
     </div>
     <div class="hero-art" aria-hidden="true">
-      <span class="art-orbit"></span><span class="art-flower">✳</span>
+      <span class="art-orbit"></span><span class="art-flower">✿</span>
       <div class="paper-back"></div>
       <div class="paper-front"><div class="paper-label">БЕРЕНЧЕ АДЫМ / ПЕРВЫЙ ШАГ</div><p>Китап —<br>дөньяга<br><i>ачылган тәрәзә.</i></p><div class="paper-rule"></div><span>Книга — окно в мир.</span><div class="paper-number">01 <span>укыйбыз ↗</span></div></div>
       <div class="art-note"><span>татарча</span><span class="note-arrow">→</span> понятно</div>
@@ -27,7 +27,7 @@
       {% for doc in docs if doc.is_demo %}
       <article class="book-card book-tone-{{ loop.index0 % 3 }}">
         <a class="book-cover" href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %} aria-label="Читать {{ doc.title }}">
-          <span class="cover-category">УКУ ӨЧЕН / ДЛЯ ЧТЕНИЯ</span><span class="cover-art cover-art-{{ loop.index0 % 3 }}"><span></span><i></i><b></b></span><span class="cover-index">0{{ loop.index }}<span>✳</span></span>
+          <span class="cover-category">УКУ ӨЧЕН / ДЛЯ ЧТЕНИЯ</span><span class="cover-art cover-art-{{ loop.index0 % 3 }}"><span></span><i></i><b></b></span><span class="cover-index">0{{ loop.index }}<span>✿</span></span>
         </a>
         <div class="book-details"><div class="book-meta"><span>Демо-история</span><span>{{ doc.page_count }} стр.</span></div><h3><a href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %}>{{ doc.title }}</a></h3><p>{{ doc.description or 'Небольшая история на татарском — с переводами, разбором слов и самопроверкой.' }}</p><a class="read-link" href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %}>Начать читать <span aria-hidden="true">↗</span></a></div>
       </article>
