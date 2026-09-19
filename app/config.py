@@ -47,6 +47,9 @@ class Settings:
     yandex_api_key: str = os.getenv("YANDEX_API_KEY", "")
     yandex_folder_id: str = os.getenv("YANDEX_FOLDER_ID", "")
     apertium_bin: str = os.getenv("APERTIUM_BIN", "/usr/share/apertium/apertium-tat/tat.automorf.bin")
+    morph_provider: str = os.getenv("MORPH_PROVIDER", "tugantel")
+    tugantel_morph_url: str = os.getenv("TUGANTEL_MORPH_URL", "https://tugantel.tatar/new2022/morph?json=data")
+    tugantel_morph_timeout: float = float(os.getenv("TUGANTEL_MORPH_TIMEOUT", "5"))
     tesseract_lang: str = os.getenv("TESSERACT_LANG", "tat_cyrl")
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "20"))
     embeddings_enabled: bool = os.getenv("EMBEDDINGS_ENABLED", "false").lower() == "true"

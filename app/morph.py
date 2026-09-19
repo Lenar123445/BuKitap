@@ -10,6 +10,7 @@ import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from app import tugantel
 from app.config import settings
 from app.db import get_db
 from app.lexicon import lookup_many
@@ -20,6 +21,7 @@ WORD_RE = re.compile(r"[^\W\d_]+(?:[-’'][^\W\d_]+)*", re.UNICODE)
 UNIT_RE = re.compile(r"\^((?:\\.|[^\^$])*)\$")
 TAG_RE = re.compile(r"<[^<>]+>")
 _last_error: str | None = None
+_last_provider: str | None = None
 
 
 @dataclass
@@ -69,16 +71,48 @@ def _fixtures() -> dict:
 
 
 def status() -> dict:
-    available = bool(_executable() and _binary())
+    apertium_available = bool(
+        _executable() and _binary()
+    )
+
+    configured_provider = getattr(
+        settings,
+        "morph_provider",
+        "tugantel",
+    )
+
+    mode = (
+        _last_provider
+        or configured_provider
+    )
+
+    if mode == "tugantel":
+        message = (
+            "Морфологический анализ: Tugan Tel. "
+            "Apertium используется как fallback."
+        )
+
+    elif mode == "apertium":
+        message = (
+            "Морфологический анализ: локальный Apertium."
+        )
+
+    else:
+        message = (
+            "Демо-словарь: основной морфологический "
+            "анализатор недоступен."
+        )
+
     return {
-        "available": available,
-        "mode": "apertium" if available and not _last_error else "fixtures",
-        "fixture_words": len(_fixtures()),
-        "message": (
-            "Морфологический анализатор подключён."
-            if available and not _last_error
-            else "Демо-словарь: разбор доступен для подготовленных слов. Остальные слова отмечены как неизвестные."
+        "available": (
+            configured_provider == "tugantel"
+            or apertium_available
         ),
+        "mode": mode,
+        "fallback_available": apertium_available,
+        "fixture_words": len(_fixtures()),
+        "last_error": _last_error,
+        "message": message,
     }
 
 
@@ -141,6 +175,118 @@ def parse_stream(stream: str, text: str) -> list[Token]:
             tokens.append(Token(match.group(), None, None, [], True, False, match.start(), match.end()))
     return sorted(tokens, key=lambda token: token.start)
 
+def parse_tugantel(
+    units: list[tugantel.Unit],
+    text: str,
+) -> list[Token]:
+    """
+    Convert Tugan Tel units into the common Token format
+    used by the rest of the application.
+    """
+
+    tokens: list[Token] = []
+    cursor = 0
+
+    for unit in units:
+        # Tugan Tel иногда меняет регистр:
+        #
+        # вход:  Әсәрләре
+        # ответ: әсәрләре
+        #
+        # Поэтому обычный text.find() здесь нельзя использовать.
+        match = re.search(
+            re.escape(unit.surface),
+            text[cursor:],
+            flags=re.IGNORECASE,
+        )
+
+        if match is None:
+            continue
+
+        start = cursor + match.start()
+        end = cursor + match.end()
+
+        cursor = end
+
+        original_surface = text[start:end]
+
+        if not WORD_RE.search(original_surface):
+            continue
+
+        if not unit.readings:
+            tokens.append(
+                Token(
+                    surface=original_surface,
+                    lemma=None,
+                    pos=None,
+                    tags=[],
+                    unknown=True,
+                    ambiguous=False,
+                    start=start,
+                    end=end,
+                )
+            )
+
+            continue
+
+        # Tugan Tel сам возвращает варианты в определённом порядке.
+        #
+        # Пока берём первый анализ, но обязательно сохраняем
+        # ambiguous=True, если вариантов больше одного.
+        #
+        # Контекстное снятие омонимии можно сделать отдельным
+        # следующим этапом.
+        reading = unit.readings[0]
+
+        tokens.append(
+            Token(
+                surface=original_surface,
+                lemma=reading.lemma,
+                pos=reading.pos,
+                tags=reading.tags,
+                unknown=False,
+                ambiguous=len(unit.readings) > 1,
+                start=start,
+                end=end,
+            )
+        )
+
+    # Если Tugan Tel по какой-то причине пропустил слово,
+    # оно не должно исчезать из UI.
+    covered = {
+        (token.start, token.end)
+        for token in tokens
+    }
+
+    for match in WORD_RE.finditer(text):
+        if (match.start(), match.end()) in covered:
+            continue
+
+        if any(
+            token.start <= match.start()
+            and token.end >= match.end()
+            for token in tokens
+        ):
+            continue
+
+        tokens.append(
+            Token(
+                surface=match.group(),
+                lemma=None,
+                pos=None,
+                tags=[],
+                unknown=True,
+                ambiguous=False,
+                start=match.start(),
+                end=match.end(),
+            )
+        )
+
+    return sorted(
+        tokens,
+        key=lambda token: token.start,
+    )
+
 
 def _fixture_analysis(text: str) -> list[Token]:
     fixtures = _fixtures()
@@ -158,26 +304,117 @@ def _fixture_analysis(text: str) -> list[Token]:
 
 
 def analyze(text: str) -> list[Token]:
-    global _last_error
+    global _last_error, _last_provider
+
     if not text.strip():
         return []
+
+    provider = getattr(
+        settings,
+        "morph_provider",
+        "tugantel",
+    ).lower()
+
+    # ---------------------------------------------------
+    # 1. PRIMARY: Tugan Tel
+    # ---------------------------------------------------
+
+    if provider in {
+        "tugantel",
+        "auto",
+    }:
+        try:
+            units = tugantel.analyze(text)
+
+            tokens = parse_tugantel(
+                units,
+                text,
+            )
+
+            if WORD_RE.search(text) and not tokens:
+                raise ValueError(
+                    "Empty Tugan Tel analysis"
+                )
+
+            _last_error = None
+            _last_provider = "tugantel"
+
+            return tokens
+
+        except (
+            tugantel.TugantelError,
+            ValueError,
+            OSError,
+        ) as exc:
+
+            # Ничего пользователю не ломаем.
+            # Просто идём дальше в Apertium.
+            _last_error = (
+                f"TuganTel:{type(exc).__name__}"
+            )            
+
+    # ---------------------------------------------------
+    # 2. FALLBACK: local Apertium
+    # ---------------------------------------------------
+
     binary = _binary()
     executable = _executable()
+
     if binary and executable:
         try:
-            # Literal Apertium control characters must not become stream markup.
-            escaped = re.sub(r"([\\\[\]{}^$/@<>])", r"\\\1", text)
+            escaped = re.sub(
+                r"([\\\[\]{}^$/@<>])",
+                r"\\\1",
+                text,
+            )
+
             result = subprocess.run(
-                [executable, "-w", str(binary)], input=escaped,
-                capture_output=True, text=True, encoding="utf-8", timeout=15, check=True,
+                [
+                    executable,
+                    "-w",
+                    str(binary),
+                ],
+                input=escaped,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=15,
+                check=True,
                 env=_process_env(),
             )
-            if WORD_RE.search(text) and not UNIT_RE.search(result.stdout):
-                raise ValueError("Empty Apertium analysis")
-            _last_error = None
-            return parse_stream(result.stdout, text)
-        except (OSError, subprocess.SubprocessError, ValueError) as exc:
-            _last_error = type(exc).__name__
+
+            if (
+                WORD_RE.search(text)
+                and not UNIT_RE.search(result.stdout)
+            ):
+                raise ValueError(
+                    "Empty Apertium analysis"
+                )
+
+            tokens =  parse_stream(
+                result.stdout,
+                text,
+            )
+
+            _last_provider = "apertium"
+
+            return tokens
+
+        except (
+            OSError,
+            subprocess.SubprocessError,
+            ValueError,
+        ) as exc:
+
+            _last_error = (
+                f"Apertium:{type(exc).__name__}"
+            )            
+
+    # ---------------------------------------------------
+    # 3. LAST RESORT: fixtures
+    # ---------------------------------------------------
+    _last_provider = "fixtures"
+
     return _fixture_analysis(text)
 
 
