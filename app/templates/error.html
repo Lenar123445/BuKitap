@@ -1,3 +1,8 @@
 {% extends "base.html" %}
 {% block title %}{{ title|default('Не удалось открыть страницу') }} — KITAPBU{% endblock %}
-{% block content %}<div class="page-shell error-page"><span class="eyebrow">{{ status_code_value|default('Пауза в чтении') }}</span><span class="error-flower" aria-hidden="true">✳</span><h1>{{ title|default('Эта страница пока недоступна') }}</h1><p>{{ message|default('Попробуйте вернуться в библиотеку и открыть историю ещё раз.') }}</p><a class="btn btn-accent" href="/">Вернуться в библиотеку ↗</a></div>{% endblock %}
+{% block content %}<div class="page-shell error-page"><span class="eyebrow">{{ status_code_value|default('Пауза в
+        чтении') }}</span><span class="error-flower" aria-hidden="true">✿</span>
+    <h1>{{ title|default('Эта страница пока недоступна') }}</h1>
+    <p>{{ message|default('Попробуйте вернуться в библиотеку и открыть историю ещё раз.') }}</p><a
+        class="btn btn-accent" href="/">Вернуться в библиотеку ↗</a>
+</div>{% endblock %}

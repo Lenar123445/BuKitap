@@ -1,5 +1,31 @@
 {% extends "base.html" %}
 {% block title %}{{ 'Создать аккаунт' if mode == 'register' else 'Войти' }} — KITAPBU{% endblock %}
 {% block content %}
-<div class="auth-layout page-shell"><section class="auth-aside"><span class="eyebrow">Каждая история — шаг вперёд</span><h1>Укыйбыз.<br><em>Аңлыйбыз.</em><br>Продолжаем.</h1><p>Сохраняйте свой прогресс, добавляйте любимые тексты и возвращайтесь к чтению в удобный момент.</p><div class="auth-flower" aria-hidden="true">✳</div></section><section class="auth-panel" aria-labelledby="auth-title"><span class="eyebrow">{{ 'Рәхим итегез · Добро пожаловать' if mode == 'register' else 'Яңадан сәлам · С возвращением' }}</span><h2 id="auth-title">{{ 'Начнём вашу историю' if mode == 'register' else 'Продолжим читать' }}</h2><p class="muted">{{ 'Создайте аккаунт — и читайте в своём темпе.' if mode == 'register' else 'Войдите, чтобы вернуться к своим текстам.' }}</p><form method="post" action="/auth/{{ mode }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label class="field-label" for="login">Логин</label><input class="form-control" type="text" id="login" name="login" required minlength="3" maxlength="40" autocomplete="username" value="{{ login|default('') }}" placeholder="Ваше имя читателя"><label class="field-label" for="password">Пароль</label><input class="form-control" type="password" id="password" name="password" required minlength="8" maxlength="256" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}" placeholder="{{ 'Не менее 8 символов' if mode == 'register' else 'Ваш пароль' }}">{% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}<button class="btn btn-accent w-100 auth-submit" type="submit">{{ 'Создать аккаунт' if mode == 'register' else 'Войти' }} <span aria-hidden="true">↗</span></button></form><p class="auth-switch">{% if mode == 'register' %}Уже читаете с нами? <a href="/login">Войти</a>{% else %}Первый раз здесь? <a href="/register">Создать аккаунт</a>{% endif %}</p><a class="back-link" href="/">← Вернуться к историям</a></section></div>
+<div class="auth-layout page-shell">
+    <section class="auth-aside"><span class="eyebrow">Каждая история — шаг вперёд</span>
+        <h1>Укыйбыз.<br><em>Аңлыйбыз.</em><br>Продолжаем.</h1>
+        <p>Сохраняйте свой прогресс, добавляйте любимые тексты и возвращайтесь к чтению в удобный момент.</p>
+        <div class="auth-flower" aria-hidden="true">✿</div>
+    </section>
+    <section class="auth-panel" aria-labelledby="auth-title"><span class="eyebrow">{{ 'Рәхим итегез · Добро пожаловать'
+            if mode == 'register' else 'Яңадан сәлам · С возвращением' }}</span>
+        <h2 id="auth-title">{{ 'Начнём вашу историю' if mode == 'register' else 'Продолжим читать' }}</h2>
+        <p class="muted">{{ 'Создайте аккаунт — и читайте в своём темпе.' if mode == 'register' else 'Войдите, чтобы
+            вернуться к своим текстам.' }}</p>
+        <form method="post" action="/auth/{{ mode }}"><input type="hidden" name="csrf_token"
+                value="{{ csrf_token }}"><label class="field-label" for="login">Логин</label><input class="form-control"
+                type="text" id="login" name="login" required minlength="3" maxlength="40" autocomplete="username"
+                value="{{ login|default('') }}" placeholder="Ваше имя читателя"><label class="field-label"
+                for="password">Пароль</label><input class="form-control" type="password" id="password" name="password"
+                required minlength="8" maxlength="256"
+                autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}"
+                placeholder="{{ 'Не менее 8 символов' if mode == 'register' else 'Ваш пароль' }}">{% if error %}<p
+                class="form-error" role="alert">{{ error }}</p>{% endif %}<button
+                class="btn btn-accent w-100 auth-submit" type="submit">{{ 'Создать аккаунт' if mode == 'register' else
+                'Войти' }} <span aria-hidden="true">↗</span></button></form>
+        <p class="auth-switch">{% if mode == 'register' %}Уже читаете с нами? <a href="/login">Войти</a>{% else %}Первый
+            раз здесь? <a href="/register">Создать аккаунт</a>{% endif %}</p><a class="back-link" href="/">← Вернуться к
+            историям</a>
+    </section>
+</div>
 {% endblock %}
