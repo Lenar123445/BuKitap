@@ -153,6 +153,36 @@ def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch)
         assert conn.execute("SELECT count(*) FROM adaptations").fetchone()[0] == 2
 
 
+def _offline_page(monkeypatch):
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
+
+
+def test_local_and_cloud_runs_do_not_share_an_adaptation_cache_entry(database, monkeypatch):
+    _offline_page(monkeypatch)
+    assert not asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))["cached"]
+
+    monkeypatch.setattr(adapt.settings, "ai_token_active", True)
+    monkeypatch.setattr(adapt.settings, "ai_api_token", "test-secret-token")
+    assert not asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))["cached"]
+
+    monkeypatch.setattr(adapt.settings, "ai_token_active", False)
+    assert asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))["cached"]
+    with database() as conn:
+        assert conn.execute("SELECT count(*) FROM adaptations").fetchone()[0] == 2
+
+
+def test_rotating_the_cloud_token_does_not_throw_away_the_adaptation_cache(database, monkeypatch):
+    _offline_page(monkeypatch)
+    monkeypatch.setattr(adapt.settings, "ai_token_active", True)
+    monkeypatch.setattr(adapt.settings, "ai_api_token", "first-token")
+    assert not asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))["cached"]
+
+    monkeypatch.setattr(adapt.settings, "ai_api_token", "second-token")
+    assert asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))["cached"]
+
+
 def test_partial_page_failure_returns_whole_original_with_original_offsets(database, monkeypatch):
     text = "Китаплар матур.\n\nКитаплар матур."
     with database() as conn:

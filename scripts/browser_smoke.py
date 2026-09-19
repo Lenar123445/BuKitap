@@ -22,7 +22,7 @@ def main():
         base = f'http://127.0.0.1:{port}'
         database = Path(temporary)/'app.db'
         with open(Path(temporary)/'server.log','w+') as log:
-            server = subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env={**os.environ,'DB_PATH':str(database),'LLM_PROVIDER':'mock','EMBEDDINGS_ENABLED':'false'},stdout=log,stderr=log)
+            server = subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1','--port',str(port)],cwd=ROOT,env={**os.environ,'DB_PATH':str(database),'LLM_PROVIDER':'mock','EMBEDDINGS_ENABLED':'false','AI_TOKEN_ACTIVE':'false','AI_API_TOKEN':''},stdout=log,stderr=log)
             try:
                 for _ in range(100):
                     try:

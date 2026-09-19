@@ -53,7 +53,17 @@ class Settings:
     tesseract_lang: str = os.getenv("TESSERACT_LANG", "tat_cyrl")
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "20"))
     embeddings_enabled: bool = os.getenv("EMBEDDINGS_ENABLED", "false").lower() == "true"
-    embedding_model: str = os.getenv("EMBEDDING_MODEL", "sentence-transformers/LaBSE")
+    # Where scripts/setup_embeddings.py puts the weights. A hub id would need a populated
+    # huggingface cache, because inference loads with local_files_only and fails silently without it.
+    embedding_model: str = os.getenv("EMBEDDING_MODEL", str(ROOT / ".runtime/models/LaBSE"))
+    # Read per instance, not once per class, so `make with_ai_token` and the tests can both be verified.
+    ai_token_active: bool = field(default_factory=lambda: os.getenv("AI_TOKEN_ACTIVE", "false").lower() == "true")
+    ai_api_token: str = field(default_factory=lambda: os.getenv("AI_API_TOKEN", "").strip())
+    ai_base_url: str = field(default_factory=lambda: os.getenv(
+        "AI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").strip())
+    ai_model: str = field(default_factory=lambda: os.getenv("AI_MODEL", "gemini-2.5-flash").strip())
+    ai_auth_scheme: str = field(default_factory=lambda: os.getenv("AI_AUTH_SCHEME", "Bearer").strip())
+    ai_timeout: float = field(default_factory=lambda: float(os.getenv("AI_TIMEOUT", "60")))
 
 
 settings = Settings()

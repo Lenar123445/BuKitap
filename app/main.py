@@ -46,7 +46,8 @@ async def lifespan(app: FastAPI):
     for row in demo_pages:
         await run_in_threadpool(analyze_page, row["doc_id"], row["page_no"])
         await ensure_questions(row["doc_id"], row["page_no"])
-    if settings.embeddings_enabled and settings.llm_provider != "mock":
+    from app.llm.factory import effective_provider
+    if settings.embeddings_enabled and effective_provider() != "mock":
         from app.adapt import embedding_vectors
         if await run_in_threadpool(embedding_vectors, ["Китап"]) is None:
             logger.warning("Local semantic model unavailable; rewrites will retain the original text")
@@ -500,7 +501,7 @@ async def status():
     await get_provider().health()
     morphology, ingest = await asyncio.gather(run_in_threadpool(morph_status),run_in_threadpool(ingest_status))
     jobs = app.state.quiz_jobs
-    return {**provider_status(),"configured_provider":settings.llm_provider,"morphology":morphology,"ingest":ingest,
+    return {**provider_status(),"morphology":morphology,"ingest":ingest,
             "quiz_preparation":{"queued":len(jobs.queue),"running":len(jobs.pending)-len(jobs.queue),"lookahead":2}}
 
 

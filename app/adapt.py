@@ -13,11 +13,12 @@ from statistics import median
 import time
 import threading
 from typing import Any
+from urllib.parse import urlsplit
 
 from . import analyze
 from .config import settings
 from .db import get_db, language_revision
-from .llm.factory import get_provider
+from .llm.factory import ai_active, effective_model, effective_provider, get_provider
 from .llm.prompts import prompt, prompt_revision
 from .scoring import knobs
 
@@ -67,6 +68,11 @@ def embedding_vectors(texts: list[str]):
             return result
         except Exception:
             return None
+
+
+def semantic_available() -> bool:
+    """Stage 5 rejects both a real meaning shift and a missing encoder; only the latter is hopeless."""
+    return embedding_vectors(["Китап"]) is not None
 
 
 def semantic_similarity(original: str, candidate: str) -> float | None:
@@ -206,8 +212,9 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                                   message=message, glosses=rewritten_glosses, morph_hints=rewritten_hints)
                     break
                 result.update(fail_stage=stage, message=message)
-                if stage == 5 and not getattr(settings, "embeddings_enabled", False):
-                    # A second generation cannot repair missing infrastructure.
+                if stage == 5 and not semantic_available():
+                    # A second generation cannot repair missing infrastructure, and with a paid
+                    # provider it would spend a second request on an equally doomed candidate.
                     break
                 system += f" Предыдущий вариант отклонён: {message} Строго исправь причину и сохрани исходные факты."
     except TimeoutError:
@@ -222,11 +229,13 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
         raise ValueError("Страница не найдена")
     text = row["raw_text"] or ""
     controls = knobs(state, comment)
-    cache_key = hashlib.sha256(json.dumps({"version": 3, "prompts": prompt_revision(),
+    cache_key = hashlib.sha256(json.dumps({"version": 4, "prompts": prompt_revision(),
                                           "text": text, "context": text, "comment": comment,
                                           "language_revision": language_revision(),
-                                          "knobs": controls, "provider": settings.llm_provider,
-                                          "model": settings.llm_model,
+                                          "knobs": controls, "provider": effective_provider(),
+                                          "model": effective_model(),
+                                          # The endpoint, never the token: rotating a key must not drop the cache.
+                                          "ai_host": urlsplit(settings.ai_base_url).hostname if ai_active() else None,
                                           "embedding_model": settings.embedding_model,
                                           "embeddings": getattr(settings, "embeddings_enabled", False)},
                                          ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -235,7 +244,7 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
                               "AND user_id = ? AND scope = 'page' AND knobs_hash = ? ORDER BY id DESC LIMIT 1",
                               (doc_id, page_no, user_id, cache_key)).fetchone()
     # Revisit failed online generations after a health interval, so recovery is visible.
-    if cached and (cached["validated"] or settings.llm_provider == "mock" or time.time() - cached["created_at"] < 30):
+    if cached and (cached["validated"] or effective_provider() == "mock" or time.time() - cached["created_at"] < 30):
         payload = json.loads(cached["result"])
         payload["cached"] = True
         return payload

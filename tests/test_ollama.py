@@ -9,6 +9,7 @@ from app import adapt
 from app.llm.base import LLMRequestRejected
 from app.llm.factory import ResilientProvider
 from app.llm.ollama import OllamaProvider
+from app.llm.openai_compat import OpenAICompatProvider
 
 
 def test_native_chat_disables_thinking_and_preserves_schema():
@@ -44,6 +45,13 @@ def test_native_chat_disables_thinking_and_preserves_schema():
 def test_ollama_cannot_send_reader_text_to_external_host(url):
     with pytest.raises(ValueError):
         OllamaProvider(url, "model")
+
+
+@pytest.mark.parametrize("url", ["https://api.openai.com/v1", "http://192.168.0.150:8080/v1", "https://example.com"])
+def test_openai_compat_cannot_send_reader_text_to_external_host(url):
+    # Leaving reader text to a remote host is the job of app/llm/cloud.py, and only behind the toggle.
+    with pytest.raises(ValueError):
+        OpenAICompatProvider(url, "model")
 
 
 def test_missing_model_is_not_reported_healthy():

@@ -30,7 +30,8 @@
       </nav>
     </div>
   </header>
-  <div id="provider-notice" class="provider-notice" role="status" {% if not provider_status or not provider_status.get('offline') %}hidden{% endif %}>Офлайн-режим · читаем со словарными и грамматическими подсказками.</div>
+  {% set notice = provider_status or {} %}
+  <div id="provider-notice" class="provider-notice{% if notice.get('external') %} is-external{% endif %}" role="status" {% if not notice.get('offline') and not notice.get('external') %}hidden{% endif %}>{{ notice.get('message', '') }}</div>
   <main id="main">{% block content %}{% endblock %}</main>
   {% block footer %}
   <footer class="site-footer"><a class="footer-brand" href="/">KITAPBU</a><span>Татарча укыйбыз. Понимаем больше.</span><span class="footer-caption">По одной странице, в своём темпе.</span></footer>
