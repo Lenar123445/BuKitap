@@ -66,7 +66,8 @@ def _ocr(image, provider=None) -> str:
         raise ValueError("Выберите распознавание на компьютере или Яндекс OCR.")
     if image.width * image.height > MAX_IMAGE_PIXELS:
         raise ValueError("Изображение слишком большое. Уменьшите его до 24 мегапикселей.")
-    if not status()["tesseract_available"]:
+    ocr_status = status()
+    if not ocr_status.get("tesseract_available", ocr_status.get("available", False)):
         raise ValueError("Распознавание фото пока недоступно: нужен OCR для татарской кириллицы. Загрузите TXT или PDF с текстовым слоем.")
     from PIL import ImageOps
 

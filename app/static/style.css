@@ -1812,6 +1812,21 @@ p {
     margin-left: 12px
 }
 
+.morph-lemma {
+    margin: -3px 0 12px;
+    font-size: 12px;
+    color: var(--muted)
+}
+
+.morph-lemma strong {
+    color: var(--text);
+    font-weight: 600
+}
+
+.morph-lemma-label {
+    color: var(--muted)
+}
+
 .morph-parts {
     display: flex;
     flex-wrap: wrap;
