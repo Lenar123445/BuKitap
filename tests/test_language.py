@@ -313,6 +313,7 @@ def test_yandex_ocr_request_and_response(language_db, monkeypatch):
     from PIL import Image
     from app import ocr
 
+    monkeypatch.setattr(settings, "yandex_vision_api_key", "")
     monkeypatch.setattr(settings, "yandex_api_key", "test-key")
     monkeypatch.setattr(settings, "yandex_folder_id", "folder")
     captured = {}

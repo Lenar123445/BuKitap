@@ -41,6 +41,7 @@ def database(tmp_path, monkeypatch):
         finally:
             connection.close()
     monkeypatch.setattr(adapt, "get_db", db)
+    monkeypatch.setattr(adapt, "language_revision", lambda: "0")
     monkeypatch.setattr(quiz, "get_db", db)
     return db
 

@@ -47,9 +47,6 @@ seed-simple:
 seed-levels:
 	@$(PYTHON) scripts/seed_lexicon.py seed
 
-seed-simple:
-	@$(PYTHON) scripts/seed_simple_words.py
-
 seed-simple-candidates:
 	@$(PYTHON) scripts/seed_simple_words.py --candidates
 
