@@ -20,6 +20,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME = ROOT / ".runtime" / "apertium"
+COMPAT_MARKER = "error while loading shared libraries"
 PACKAGES = (
     (
         "lttoolbox_3.7.6-1build1_amd64.deb",
@@ -35,6 +36,20 @@ PACKAGES = (
         "apertium-tat.deb",
         "https://apertium.projectjj.com/apt/nightly/pool/main/a/apertium-tat/apertium-tat_0.1.0+g1451~18fe9e45-2~sid1_all.deb",
         "7ba8ac0dd43d60e3d0f1a2d4c2a0e3af43b130e66b01e3220d5d84ebc1fb2fab",
+    ),
+)
+# Releases after Noble ship ICU 76 and libxml2.so.16, which the pinned build cannot load.
+# Fetched into .runtime only when the system copies are too new; nothing system-wide changes.
+COMPAT_PACKAGES = (
+    (
+        "libicu74_74.2-1ubuntu3.1_amd64.deb",
+        "https://archive.ubuntu.com/ubuntu/pool/main/i/icu/libicu74_74.2-1ubuntu3.1_amd64.deb",
+        "c9a70989678660eed9a1e904c74fa043da8bec8e2036856fc16e31ced79b04f8",
+    ),
+    (
+        "libxml2_2.9.14+dfsg-1.3ubuntu3.8_amd64.deb",
+        "https://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.14+dfsg-1.3ubuntu3.8_amd64.deb",
+        "bfd07c01d6e5ab3e327f3ca5819409b1914bbfb3f1a016d53e4dabd5f96143bb",
     ),
 )
 
@@ -66,6 +81,12 @@ def download(name: str, url: str, expected: str) -> Path:
     return destination
 
 
+def unpack(packages: tuple, extractor: str) -> None:
+    for name, url, checksum in packages:
+        archive = download(name, url, checksum)
+        subprocess.run([extractor, "-x", str(archive), str(RUNTIME)], check=True, timeout=45)
+
+
 def check() -> None:
     executable = RUNTIME / "usr/bin/lt-proc"
     binary = RUNTIME / "usr/share/apertium/apertium-tat/tat.automorf.bin"
@@ -80,8 +101,8 @@ def check() -> None:
     )
     if result.returncode:
         raise RuntimeError(
-            "Apertium не запустился. Сборка требует Linux x86_64, glibc >= 2.38 и ICU 74. "
-            "Системные библиотеки скрипт не меняет.\n" + result.stderr.strip()
+            "Apertium не запустился. Сборка требует Linux x86_64 и glibc >= 2.38; ICU 74 и libxml2.so.2 "
+            "скрипт доставляет сам в .runtime. Системные библиотеки не меняются.\n" + result.stderr.strip()
         )
     if "китап<n><pl><px1pl><loc>" not in result.stdout:
         raise RuntimeError("Проверка татарского анализатора не прошла: нет ожидаемого разбора.")
@@ -97,14 +118,21 @@ def main() -> int:
     try:
         if platform.system() != "Linux" or platform.machine() not in {"x86_64", "amd64"}:
             raise RuntimeError("Эта закреплённая сборка предназначена для Linux x86_64; см. docs/apertium.md.")
-        if not args.check:
-            extractor = shutil.which("dpkg-deb")
-            if not extractor:
-                raise RuntimeError("Для распаковки нужен dpkg-deb (входит в Ubuntu/Debian).")
-            for name, url, checksum in PACKAGES:
-                archive = download(name, url, checksum)
-                subprocess.run([extractor, "-x", str(archive), str(RUNTIME)], check=True, timeout=45)
-        check()
+        if args.check:
+            check()
+            return 0
+        extractor = shutil.which("dpkg-deb")
+        if not extractor:
+            raise RuntimeError("Для распаковки нужен dpkg-deb (входит в Ubuntu/Debian).")
+        unpack(PACKAGES, extractor)
+        try:
+            check()
+        except RuntimeError as exc:
+            if COMPAT_MARKER not in str(exc):
+                raise
+            print("Системные библиотеки новее закреплённой сборки; ставим совместимые в .runtime.", flush=True)
+            unpack(COMPAT_PACKAGES, extractor)
+            check()
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Ошибка: {exc}", file=sys.stderr)
         return 1

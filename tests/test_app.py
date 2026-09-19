@@ -17,6 +17,41 @@ def client(tmp_path,monkeypatch):
         yield client
 
 
+@pytest.fixture
+def cloud_client(tmp_path,monkeypatch):
+    import httpx
+    from app.llm import factory
+    monkeypatch.setattr(settings,"db_path",tmp_path / "test.db")
+    monkeypatch.setattr(settings,"llm_provider","mock")
+    monkeypatch.setattr(settings,"ai_token_active",True)
+    monkeypatch.setattr(settings,"ai_api_token","test-secret-token")
+    transport=httpx.MockTransport(lambda request: httpx.Response(200,json={"data":[]}))
+    build=factory.CloudProvider
+    monkeypatch.setattr(factory,"CloudProvider",
+                        lambda *args,**kwargs: build(*args,**{**kwargs,"transport":transport}))
+    factory._provider=None
+    factory._provider_key=None
+    with TestClient(app) as client:
+        yield client
+
+
+def test_the_cloud_token_reaches_neither_the_status_endpoint_nor_a_rendered_page(cloud_client):
+    status=cloud_client.get("/api/status").json()
+    assert status["configured_provider"]=="cloud" and status["external"] is True
+    assert status["offline"] is False and status["model"]==settings.ai_model
+    assert "test-secret-token" not in json.dumps(status)
+    library,reader=cloud_client.get("/").text,cloud_client.get("/read/1").text
+    assert "test-secret-token" not in library and "test-secret-token" not in reader
+    assert "Внешняя модель" in library and "is-external" in library
+
+
+def test_a_disabled_toggle_keeps_the_offline_contract_unchanged(client):
+    status=client.get("/api/status").json()
+    assert status["provider"]=="mock" and status["configured_provider"]=="mock"
+    assert status["offline"] is True and status["external"] is False
+    assert "Внешняя модель" not in client.get("/").text
+
+
 def csrf(client,path="/"):
     html=client.get(path).text
     match=re.search(r'name="csrf-token" content="([^"]+)"',html)

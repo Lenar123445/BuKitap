@@ -105,7 +105,12 @@
     try {
       const status = await api('/api/status', { timeout: 10000 });
       const notice = document.getElementById('provider-notice');
-      if (notice) notice.hidden = !status.offline;
+      if (notice) {
+        // Same rule as base.html, so the poll cannot wipe a warning the server rendered.
+        notice.hidden = !status.offline && !status.external;
+        notice.textContent = status.message || '';
+        notice.classList.toggle('is-external', Boolean(status.external));
+      }
     } catch { /* Reading stays available while connectivity recovers. */ }
   }
   setInterval(refreshProviderStatus, 30000);

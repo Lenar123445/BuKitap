@@ -3,10 +3,10 @@ SHELL := /bin/bash
 PYTHON := .venv/bin/python
 PORT ?= 8001
 
-.PHONY: help start stop restart status health logs logs-ai ai-start ai-stop ai-restart models chat dev test seed seed-dictionary seed-levels seed-download seed-corpus seed-stats backup rescue
+.PHONY: help start stop restart status health logs logs-ai ai-start ai-stop ai-restart models chat dev with_ai_token dev-deps test seed seed-dictionary seed-levels seed-download seed-corpus seed-stats backup rescue
 
 help:
-	@printf '%s\n' 'make start/restart/stop — приложение как служба' 'make status/health/logs — состояние, проверка, логи' 'make ai-start/ai-stop/ai-restart/logs-ai/models/chat — Ollama и модель' 'make dev [PORT=8001] — разработка с autoreload' 'make seed — офлайн-сиды словаря и частот; make seed-corpus — пересчёт скачанного корпуса' 'make seed-download/seed-stats — загрузка корпуса / статистика БД' 'make test/backup — тесты / резервная копия SQLite' 'make rescue — архив кода, БД, OCR и морфологии для запасного запуска'
+	@printf '%s\n' 'make start/restart/stop — приложение как служба' 'make status/health/logs — состояние, проверка, логи' 'make ai-start/ai-stop/ai-restart/logs-ai/models/chat — Ollama и модель' 'make dev [PORT=8001] — разработка с autoreload' 'make with_ai_token [PORT=8001] — разработка на внешней модели по AI_API_TOKEN из .env; текст страницы уходит в сторонний сервис (только dev, на службу не влияет)' 'make dev-deps — установить зависимости для тестов' 'make seed — офлайн-сиды словаря и частот; make seed-corpus — пересчёт скачанного корпуса' 'make seed-download/seed-stats — загрузка корпуса / статистика БД' 'make test/backup — тесты / резервная копия SQLite' 'make rescue — архив кода, БД, OCR и морфологии для запасного запуска'
 
 start restart stop status health logs ai-start ai-stop ai-restart logs-ai:
 	@bash scripts/service.sh $@
@@ -20,8 +20,18 @@ chat:
 dev:
 	@PORT=$(PORT) bash scripts/run.sh --reload
 
+# The token lives in .env; only this target turns it on, because load_dotenv never
+# overrides a variable that is already set in the environment.
+with_ai_token:
+	@$(PYTHON) scripts/preflight_ai.py
+	@AI_TOKEN_ACTIVE=true PORT=$(PORT) bash scripts/run.sh --reload
+
+dev-deps:
+	@$(PYTHON) -m pip install -r requirements-dev.txt
+
+# An empty value still counts as set, so these two block whatever .env holds.
 test:
-	@LLM_PROVIDER=mock EMBEDDINGS_ENABLED=false $(PYTHON) -m pytest -q
+	@LLM_PROVIDER=mock EMBEDDINGS_ENABLED=false AI_TOKEN_ACTIVE=false AI_API_TOKEN= $(PYTHON) -m pytest -q
 
 seed:
 	@$(MAKE) --no-print-directory seed-dictionary

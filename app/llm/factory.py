@@ -3,14 +3,32 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import logging
 import time
 from typing import Any
 
 from ..config import settings
 from .base import LLMProvider, LLMRequestRejected
+from .cloud import CloudProvider
 from .mock import MockProvider
 from .openai_compat import OpenAICompatProvider
 from .ollama import OllamaProvider
+
+logger = logging.getLogger("kitapbu")
+
+
+def ai_active() -> bool:
+    """The external model needs both the launch toggle and a token; either alone stays local."""
+    return bool(settings.ai_token_active and settings.ai_api_token)
+
+
+def effective_provider() -> str:
+    return "cloud" if ai_active() else settings.llm_provider
+
+
+def effective_model() -> str:
+    return settings.ai_model if ai_active() else settings.llm_model
 
 
 class ResilientProvider:
@@ -61,15 +79,25 @@ def get_provider() -> ResilientProvider:
     global _provider, _provider_key
     key = (settings.llm_provider, settings.llm_base_url, settings.llm_model, settings.llm_timeout,
            settings.ollama_num_ctx, settings.ollama_num_thread, settings.ollama_num_gpu,
-           settings.ollama_num_batch, settings.ollama_keep_alive)
+           settings.ollama_num_batch, settings.ollama_keep_alive,
+           settings.ai_token_active, settings.ai_base_url, settings.ai_model,
+           settings.ai_auth_scheme, settings.ai_timeout,
+           # A fingerprint, never the token: this key is a module global and lands in tracebacks.
+           hashlib.sha256(settings.ai_api_token.encode()).hexdigest()[:12])
     if _provider is None or key != _provider_key:
         primary = None
-        if settings.llm_provider == "ollama":
+        if ai_active():
+            try:
+                primary = CloudProvider(settings.ai_base_url, settings.ai_model, settings.ai_api_token,
+                                        settings.ai_timeout, auth_scheme=settings.ai_auth_scheme)
+            except ValueError as exc:
+                logger.warning("Cloud model is enabled but unusable, staying offline: %s", exc)
+        elif settings.llm_provider == "ollama":
             primary = OllamaProvider(settings.llm_base_url, settings.llm_model, settings.llm_timeout,
                                      num_ctx=settings.ollama_num_ctx, num_thread=settings.ollama_num_thread,
                                      num_gpu=settings.ollama_num_gpu, num_batch=settings.ollama_num_batch,
                                      keep_alive=settings.ollama_keep_alive)
-        if settings.llm_provider in ("openai_compat", "openai", "llama"):
+        elif settings.llm_provider in ("openai_compat", "openai", "llama"):
             try:
                 primary = OpenAICompatProvider(settings.llm_base_url, settings.llm_model, settings.llm_timeout)
             except ValueError:
@@ -80,11 +108,18 @@ def get_provider() -> ResilientProvider:
 
 
 def provider_status() -> dict[str, Any]:
+    """Public: this dict reaches GET /api/status and every template, so it never carries the token."""
     provider = get_provider()
-    return {"provider": "mock" if provider.offline else settings.llm_provider, "offline": provider.offline,
-            "model": settings.llm_model,
-            "configured_provider": settings.llm_provider,
-            "message": "Упрощение работает в офлайн-режиме" if provider.offline else "Модель подключена"}
+    external = ai_active() and not provider.offline
+    if provider.offline:
+        message = "Офлайн-режим · читаем со словарными и грамматическими подсказками."
+    elif external:
+        message = "Внешняя модель · текст страницы отправляется в сторонний сервис."
+    else:
+        message = "Модель подключена"
+    return {"provider": "mock" if provider.offline else effective_provider(), "offline": provider.offline,
+            "model": effective_model(), "external": external,
+            "configured_provider": effective_provider(), "message": message}
 
 
 async def close_provider():
