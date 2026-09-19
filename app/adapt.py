@@ -13,7 +13,7 @@ import time
 import threading
 from typing import Any
 
-from . import analyze
+from . import analyze, morph
 from .config import settings
 from .db import get_db, language_revision
 from .llm.factory import ai_host, effective_model, effective_provider, get_provider
@@ -109,12 +109,22 @@ def _difficulty_excess(tokens: list[dict[str, Any]], threshold: float) -> float:
 def validate(original: str, candidate: str, forbidden: set[str] | None = None,
              original_analysis: dict[str, Any] | None = None,
              lexical_threshold: float = 3.0) -> tuple[bool, int | None, str]:
-    """Ordered validation. A missing semantic model is an explicit failure."""
-    before = original_analysis or analyze.analyze_text(original)
-    after = analyze.analyze_text(candidate)
+    """Ordered validation. A missing semantic model is an explicit failure.
+
+    Source and candidate are re-analysed with local Apertium so acceptance is
+    deterministic even when Tugan Tel returns different ambiguous readings.
+    ``original_analysis`` remains in the signature for compatibility with callers;
+    it is intentionally not used for validation gates.
+    """
+    try:
+        before = analyze.analyze_text_apertium(original)
+        after = analyze.analyze_text_apertium(candidate)
+    except morph.ApertiumUnavailableError:
+        return False, 1, "Локальный Apertium недоступен; безопасную проверку упрощения выполнить нельзя."
     source_tokens, output_tokens = _tokens(before), _tokens(after)
-    if after.get("morphology", {}).get("mode", "apertium") not in {"apertium", "tugantel"}:
-        return False, 1, "Полный морфологический анализатор недоступен; показан оригинал с подсказками."
+    if (before.get("morphology", {}).get("mode") != "apertium"
+            or after.get("morphology", {}).get("mode") != "apertium"):
+        return False, 1, "Локальный Apertium недоступен; безопасную проверку упрощения выполнить нельзя."
     if not output_tokens or sum(bool(t.get("unknown")) for t in output_tokens) / len(output_tokens) > 0.15:
         return False, 1, "Модель предложила слишком много нераспознанных слов."
     output_lemmas = {t.get("lemma", "").casefold() for t in output_tokens if t.get("lemma")}
@@ -199,10 +209,18 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     hard = {(t["lemma"], t["pos"]) for t in _tokens(analysis)
             if t.get("lemma") and t.get("pos") and float(t.get("level") or 6) > controls["lexical_threshold"]}
     replacements = simplifications(list(hard)) if hard else {}
+    # Every lemma above the reader threshold must be visible to the model. Only
+    # reviewed mappings are strict FORBIDDEN lemmas: those have a known safe
+    # replacement and stage 2 can enforce that the hard form disappeared.
+    hard_lemmas = {pair[0] for pair in hard}
     forbidden = {pair[0] for pair in replacements}
     pairs = ", ".join(f"{pair[0]} → {value['simple_lemma']}" for pair, value in replacements.items())
     system = prompt("simplify") + f" Split sentences longer than {controls['max_sentence_words']} words."
-    user = f"FORBIDDEN: {', '.join(sorted(forbidden)) or 'none'}\nSUBSTITUTIONS: {pairs or 'none'}\n"
+    user = (
+        f"HARD LEMMAS: {', '.join(sorted(hard_lemmas)) or 'none'}\n"
+        f"FORBIDDEN: {', '.join(sorted(forbidden)) or 'none'}\n"
+        f"SUBSTITUTIONS: {pairs or 'none'}\n"
+    )
     if comment.strip():
         user += f"READER DID NOT UNDERSTAND: {comment.strip()}\nChange only what this difficulty requires.\n"
     if context and context != text:

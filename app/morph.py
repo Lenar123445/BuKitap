@@ -260,6 +260,43 @@ def _fixture_analysis(text: str) -> list[Token]:
     return tokens
 
 
+class ApertiumUnavailableError(RuntimeError):
+    """Raised when deterministic local Apertium analysis cannot be produced."""
+
+
+def analyze_apertium(text: str) -> list[Token]:
+    """Analyze with local Apertium only, without mutating global provider status.
+
+    Validation uses this path so repeated checks do not depend on the external
+    Tugan Tel response or on process-wide provider state.
+    """
+    if not text.strip():
+        return []
+
+    binary = _binary()
+    executable = _executable()
+    if not binary or not executable:
+        raise ApertiumUnavailableError("Local Apertium is unavailable")
+
+    try:
+        escaped = re.sub(r"([\\\[\]{}^$/@<>])", r"\\\1", text)
+        result = subprocess.run(
+            [executable, "-w", str(binary)],
+            input=escaped,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=True,
+            env=_process_env(),
+        )
+        if WORD_RE.search(text) and not UNIT_RE.search(result.stdout):
+            raise ValueError("Empty Apertium analysis")
+        return parse_stream(result.stdout, text)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ApertiumUnavailableError(f"Apertium:{type(exc).__name__}") from exc
+
+
 def analyze(text: str) -> list[Token]:
     global _last_error, _last_provider
 
@@ -314,58 +351,13 @@ def analyze(text: str) -> list[Token]:
     # 2. FALLBACK: local Apertium
     # ---------------------------------------------------
 
-    binary = _binary()
-    executable = _executable()
-
-    if binary and executable:
-        try:
-            escaped = re.sub(
-                r"([\\\[\]{}^$/@<>])",
-                r"\\\1",
-                text,
-            )
-
-            result = subprocess.run(
-                [
-                    executable,
-                    "-w",
-                    str(binary),
-                ],
-                input=escaped,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=15,
-                check=True,
-                env=_process_env(),
-            )
-
-            if (
-                WORD_RE.search(text)
-                and not UNIT_RE.search(result.stdout)
-            ):
-                raise ValueError(
-                    "Empty Apertium analysis"
-                )
-
-            tokens =  parse_stream(
-                result.stdout,
-                text,
-            )
-
-            _last_provider = "apertium"
-
-            return tokens
-
-        except (
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-        ) as exc:
-
-            _last_error = (
-                f"Apertium:{type(exc).__name__}"
-            )            
+    try:
+        tokens = analyze_apertium(text)
+        _last_error = None
+        _last_provider = "apertium"
+        return tokens
+    except ApertiumUnavailableError as exc:
+        _last_error = str(exc)
 
     # ---------------------------------------------------
     # 3. LAST RESORT: fixtures
