@@ -41,6 +41,7 @@ def database(tmp_path, monkeypatch):
         finally:
             connection.close()
     monkeypatch.setattr(adapt, "get_db", db)
+    monkeypatch.setattr(adapt, "language_revision", lambda: "0")
     monkeypatch.setattr(quiz, "get_db", db)
     return db
 
@@ -144,6 +145,49 @@ def test_full_validation_passes_only_after_all_checks(monkeypatch):
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
     assert adapt.validate(before["text"], after["text"])[:2] == (True, None)
 
+
+
+def test_validation_rejects_noop_when_source_is_already_within_threshold(monkeypatch):
+    text = "Китапта урманнар, елгалар һәм кошлар турында язылган."
+    before = analysis(text, [
+        token("Китапта", level=1), token("урманнар", level=2), token("елгалар", level=2),
+        token("һәм", level=1), token("кошлар", level=2), token("турында", level=1), token("язылган", level=1),
+    ])
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .99)
+    assert adapt.validate(text, text, lexical_threshold=3)[1] == 7
+
+
+def test_validation_rejects_more_complex_rewrite_below_threshold(monkeypatch):
+    original = "Китапта кошлар турында язылган."
+    candidate = "Китапта кошлар турында сүз алып барылган."
+    before = analysis(original, [
+        token("Китапта", level=1), token("кошлар", level=2), token("турында", level=1), token("язылган", level=1),
+    ])
+    after = analysis(candidate, [
+        token("Китапта", level=1), token("кошлар", level=2), token("турында", level=1),
+        token("сүз", level=1), token("алып", level=2), token("барылган", level=2),
+    ])
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before if value == original else after)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+    assert adapt.validate(original, candidate, lexical_threshold=3)[1] == 7
+
+
+def test_validation_accepts_lexical_improvement_when_median_is_unchanged(monkeypatch):
+    original = "Бу гаять зур һәм әһәмиятле китап булган."
+    candidate = "Бу китап зур һәм мөһим."
+    before = analysis(original, [
+        token("Бу", level=1), token("гаять", level=4), token("зур", level=1),
+        token("һәм", level=1), token("әһәмиятле", level=3), token("китап", level=1),
+        token("булган", level=1),
+    ])
+    after = analysis(candidate, [
+        token("Бу", level=1), token("китап", level=1), token("зур", level=1),
+        token("һәм", level=1), token("мөһим", level=1),
+    ])
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == original else after)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+    assert adapt.validate(original, candidate, lexical_threshold=3)[:2] == (True, None)
 
 def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch):
     text = "Китаплар матур."
@@ -296,3 +340,12 @@ def test_llm_failover_and_health_checks_are_throttled(monkeypatch):
     asyncio.run(run())
     assert provider.offline
     assert primary.checks == 1
+
+
+def test_tugantel_is_accepted_as_full_morphology(monkeypatch):
+    before = analysis("Катлаулы сүз", [token(level=4)])
+    after = analysis("Гади сүзләр", [token(level=2)])
+    after["morphology"] = {"mode": "tugantel"}
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == before["text"] else after)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+    assert adapt.validate(before["text"], after["text"])[:2] == (True, None)

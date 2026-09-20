@@ -404,8 +404,8 @@ def step_levels(frequency_file: Path | None = None) -> None:
     with conn:                                  # одна транзакция на всё
         conn.executemany(
             """INSERT INTO lexicon
-                 (lemma,pos,level,freq_rank,freq_abs,morph_weight,source,updated_at)
-               VALUES (?,?,?,?,?,?,?,?)
+                 (lemma,pos,level,freq_rank,freq_abs,morph_weight,source,updated_at,level_source,level_reviewed)
+               VALUES (?,?,?,?,?,?,?,?,'wiki-frequency-v1',0)
                ON CONFLICT(lemma,pos) DO UPDATE SET
                  level=CASE WHEN lexicon.source='manual' THEN lexicon.level ELSE excluded.level END,
                  freq_rank=excluded.freq_rank,

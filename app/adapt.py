@@ -9,7 +9,6 @@ import hashlib
 import json
 import math
 import re
-from statistics import median
 import time
 import threading
 from typing import Any
@@ -96,13 +95,25 @@ def _numbers(text: str, tokens: list[dict[str, Any]]) -> Counter:
     return Counter(values)
 
 
+def _difficulty_excess(tokens: list[dict[str, Any]], threshold: float) -> float:
+    """Total lexical difficulty above the reader's current threshold."""
+    total = 0.0
+    for token in tokens:
+        level = token.get("level")
+        if level is None:
+            continue
+        total += max(0.0, float(level) - float(threshold))
+    return total
+
+
 def validate(original: str, candidate: str, forbidden: set[str] | None = None,
-             original_analysis: dict[str, Any] | None = None) -> tuple[bool, int | None, str]:
+             original_analysis: dict[str, Any] | None = None,
+             lexical_threshold: float = 3.0) -> tuple[bool, int | None, str]:
     """Ordered validation. A missing semantic model is an explicit failure."""
     before = original_analysis or analyze.analyze_text(original)
     after = analyze.analyze_text(candidate)
     source_tokens, output_tokens = _tokens(before), _tokens(after)
-    if after.get("morphology", {}).get("mode", "apertium") != "apertium":
+    if after.get("morphology", {}).get("mode", "apertium") not in {"apertium", "tugantel"}:
         return False, 1, "Полный морфологический анализатор недоступен; показан оригинал с подсказками."
     if not output_tokens or sum(bool(t.get("unknown")) for t in output_tokens) / len(output_tokens) > 0.15:
         return False, 1, "Модель предложила слишком много нераспознанных слов."
@@ -122,10 +133,32 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
         return False, 5, "Не удалось подтвердить сохранение смысла."
     if not original or not 0.5 <= len(candidate) / len(original) <= 1.5:
         return False, 6, "Объём предложенного варианта слишком сильно изменился."
-    source_levels = [t.get("level") or 6 for t in source_tokens]
-    output_levels = [t.get("level") or 6 for t in output_tokens]
-    if not source_levels or median(source_levels) - median(output_levels) < 1:
-        return False, 7, "Предложенный вариант не стал заметно проще."
+    normalized_original = re.sub(r"\s+", " ", original.strip()).casefold()
+    normalized_candidate = re.sub(r"\s+", " ", candidate.strip()).casefold()
+    if normalized_candidate == normalized_original:
+        return False, 7, "Модель не изменила текст: исходный фрагмент уже достаточно простой."
+
+    source_difficulty = _difficulty_excess(source_tokens, lexical_threshold)
+    output_difficulty = _difficulty_excess(output_tokens, lexical_threshold)
+    if source_difficulty > 0:
+        if output_difficulty >= source_difficulty:
+            return False, 7, "Предложенный вариант не стал заметно проще."
+    else:
+        # When every known word is already within the reader's threshold, lexical excess
+        # cannot prove an improvement. Stay conservative: accept only a measurable
+        # lexical reduction or a shorter formulation that does not introduce harder words.
+        source_levels = [float(t["level"]) for t in source_tokens if t.get("level") is not None]
+        output_levels = [float(t["level"]) for t in output_tokens if t.get("level") is not None]
+        if not source_levels or not output_levels:
+            return False, 7, "Не удалось подтвердить, что предложенный вариант проще."
+        source_mean = sum(source_levels) / len(source_levels)
+        output_mean = sum(output_levels) / len(output_levels)
+        source_max = max(source_levels)
+        output_max = max(output_levels)
+        lexical_improved = output_mean < source_mean and output_max <= source_max
+        structurally_shorter = len(output_tokens) < len(source_tokens) and output_max <= source_max
+        if not (lexical_improved or structurally_shorter):
+            return False, 7, "Предложенный вариант не стал заметно проще."
     return True, None, "Смысл и факты сохранены, сложность снижена."
 
 
@@ -202,7 +235,9 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                 if not candidate.strip():
                     result["message"] = "Упрощение недоступно для этого запроса. Показан оригинал со словарными подсказками."
                     break
-                valid, stage, message = await asyncio.to_thread(validate, text, candidate, forbidden, analysis)
+                valid, stage, message = await asyncio.to_thread(
+                    validate, text, candidate, forbidden, analysis, controls["lexical_threshold"]
+                )
                 if valid:
                     # Assemble rewritten offsets before marking the result validated.
                     updated = await asyncio.to_thread(analyze.analyze_text, candidate)

@@ -365,13 +365,20 @@
     for (const token of tokens) {
       const entry = create('div', 'morph-entry');
       const heading = create('h3', 'morph-heading', token.surface);
-      if (token.lemma_ru) heading.append(create('small', '', token.lemma_ru));
       entry.append(heading);
+      if (!token.unknown && token.lemma) {
+        const lemma = create('p', 'morph-lemma');
+        lemma.append(create('span', 'morph-lemma-label', 'Лемма: '), create('strong', '', token.lemma));
+        if (token.lemma_ru) lemma.append(document.createTextNode(` — ${token.lemma_ru}`));
+        entry.append(lemma);
+      }
       if (token.unknown) entry.append(create('p', 'drawer-caption', 'Для этой формы нет надёжного разбора в словаре.'));
       const parts = create('div', 'morph-parts');
       for (const part of token.breakdown || []) {
+        if (part.kind === 'lemma') continue;
         const item = create('div', 'morph-part');
-        item.append(create('strong', '', part.part || part.tag || ''), create('b', '', part.title || part.role || part.tag || ''));
+        if (part.part) item.append(create('strong', '', part.part));
+        item.append(create('b', '', part.title || part.role || 'Грамматическая помета'));
         if (part.note) item.append(create('p', '', part.note));
         if (part.example) item.append(create('small', '', part.example));
         parts.append(item);
