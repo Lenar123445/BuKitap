@@ -1,12 +1,94 @@
 :root {
-    --bg: #faf8f5;
+    /* ── Палитра ─────────────────────────────────────────────
+       Все цвета сайта задаются здесь. Остальной файл ссылается
+       только на эти переменные. */
+
+    /* Исходные цвета бренда:
+       Rosy Copper #c05746 · Muted Olive #adc698 · Tea Green #d0e3c4
+       Mint Cream #f4f8f1 · Blackberry Cream #503047 */
+
+    /* Три роли цвета:
+       --primary (ягодный) — каркас и главные действия: кнопки, шапка,
+           заголовки, фокус, активные состояния;
+       --accent (медный)   — только текст истории: подчёркивания слов,
+           ссылки, декор иллюстраций;
+       --ok / --ok-fill (зелёные) — подсказки и прогресс. */
+
+    /* Фон и поверхности */
+    --bg: #fff;
     --surface: #fff;
-    --text: #2b2926;
-    --muted: #827c73;
-    --line: #e3ded6;
-    --accent: #b5714f;
-    --accent-dark: #955536;
-    --ok: #72806e;
+    --surface-soft: #fcfdfb;
+    --surface-muted: #f4f8f1;
+    --surface-tint: #edf4e7;
+    --track: #eff3ec;
+
+    /* Текст */
+    --text: #3a2434;
+    --heading: var(--primary);
+    --text-soft: #6e5a67;
+    --muted: #6f5e69;
+    --text-faint: #8a7a84;
+    --on-accent: #fff;
+
+    /* Линии и рамки */
+    --line: #eae5e9;
+    --line-strong: #ddd6dc;
+    --control: #d3c9d0;
+    --control-strong: #b5a8b1;
+
+    /* Ягодный: каркас и главные действия */
+    --primary: #503047;
+    --primary-dark: #3f2438;
+
+    /* Медный: слова в тексте и декор. Rosy Copper чуть затемнён
+       (#c05746 → #b65040): у исходного контраст с белым 4.47,
+       для текста нужно ≥ 4.5 */
+    --accent: #b65040;
+    --accent-dark: #9c4335;
+    --accent-light: #f0a597;
+
+    /* Состояния */
+    --ok: #567244;
+    --ok-fill: #adc698;
+    --ok-dark: #4f6b3e;
+    --ok-soft: #edf4e7;
+    --ok-line: #d0e3c4;
+    --error: #a33a3a;
+    --error-line: #d27b6e;
+    --danger: #9b2f2f;
+
+    /* Подчёркивание слов по сложности */
+    --word-level-3: color-mix(in srgb, var(--accent) 25%, transparent);
+    --word-level-4: color-mix(in srgb, var(--accent) 45%, transparent);
+    --word-level-5: color-mix(in srgb, var(--accent) 70%, transparent);
+    --word-level-6: color-mix(in srgb, var(--accent-dark) 90%, transparent);
+    --word-unknown: color-mix(in srgb, var(--control-strong) 70%, transparent);
+
+    /* Иллюстрации: обложки книг и декор главной */
+    --cover-1-bg: #e4efdc;
+    --cover-1-ink: #4f6b3e;
+    --cover-2-bg: #f6e4df;
+    --cover-2-ink: #a2463a;
+    --cover-3-bg: #eee6ec;
+    --cover-3-ink: #503047;
+    --art-green-1: #adc698;
+    --art-green-2: #7e9c68;
+    --art-green-3: #4f6b3e;
+    --art-green-4: #95b37f;
+    --art-copper-1: #d98b7c;
+    --art-copper-2: #f6e4df;
+    --art-copper-3: #a2463a;
+    --art-copper-4: #c05746;
+    --art-copper-5: #d49a8e;
+    --art-berry-1: #a88a9d;
+    --art-berry-2: #f3eef1;
+    --art-berry-3: #6b4a61;
+    --art-berry-4: #b39aab;
+    --paper-back: #edf4e7;
+    --paper-back-line: #d0e3c4;
+    --paper-front: #fff;
+    --decor: #d0e3c4;
+
     --serif: Georgia, 'Times New Roman', serif;
     --sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif
 }
@@ -55,12 +137,12 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-    outline: 3px solid #b5714f80;
+    outline: 3px solid color-mix(in srgb, var(--primary) 50%, transparent);
     outline-offset: 4px
 }
 
 ::selection {
-    background: #b5714f33;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
     color: var(--text)
 }
 
@@ -78,7 +160,8 @@ p {
 h1,
 h2,
 h3 {
-    font-weight: 500
+    font-weight: 500;
+    color: var(--heading)
 }
 
 h1 em,
@@ -141,25 +224,25 @@ p {
 }
 
 .btn-accent {
-    background: var(--accent);
-    color: white
+    background: var(--primary);
+    color: var(--on-accent)
 }
 
 .btn-accent:hover,
 .btn-accent:focus {
-    background: var(--accent-dark);
-    color: white
+    background: var(--primary-dark);
+    color: var(--on-accent)
 }
 
 .btn-outline {
-    border-color: #cec7bd;
+    border-color: var(--control);
     color: var(--text)
 }
 
 .btn-outline:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-    background: #b5714f06
+    border-color: var(--primary);
+    color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 2.4%, transparent)
 }
 
 .btn-text {
@@ -169,7 +252,7 @@ p {
 }
 
 .btn-text:hover {
-    color: var(--accent)
+    color: var(--primary)
 }
 
 .small-btn {
@@ -198,7 +281,7 @@ p {
 }
 
 .icon-btn:hover {
-    background: #b5714f12
+    background: color-mix(in srgb, var(--primary) 7%, transparent)
 }
 
 .back-link {
@@ -221,7 +304,7 @@ p {
     left: 20px;
     padding: 12px;
     background: var(--text);
-    color: white;
+    color: var(--on-accent);
     z-index: 100
 }
 
@@ -258,7 +341,7 @@ p {
     width: 34px;
     height: 34px;
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--primary);
     stroke-width: 1.6;
     stroke-linejoin: round;
     stroke-linecap: round
@@ -282,7 +365,7 @@ p {
 }
 
 .header-nav>[aria-current=page] {
-    color: var(--accent)
+    color: var(--primary)
 }
 
 .user-chip {
@@ -295,8 +378,8 @@ p {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #eee7dd;
-    color: #8e644b;
+    background: var(--surface-tint);
+    color: var(--primary);
     border-radius: 50%;
     width: 30px;
     height: 30px;
@@ -346,7 +429,7 @@ p {
 .hero-description {
     max-width: 460px;
     font-size: 14px;
-    color: #777067;
+    color: var(--text-soft);
     line-height: 1.8;
     margin-bottom: 29px
 }
@@ -390,7 +473,7 @@ p {
     height: 320px;
     left: 10%;
     top: 26px;
-    border: 1px solid #ded7cd;
+    border: 1px solid var(--line);
     border-radius: 50%;
     z-index: -2
 }
@@ -401,9 +484,9 @@ p {
     height: 316px;
     left: 28%;
     top: 35px;
-    background: #e5ddcf;
+    background: var(--paper-back);
     transform: rotate(9deg);
-    border: 1px solid #d8cfc0
+    border: 1px solid var(--paper-back-line)
 }
 
 .paper-front {
@@ -413,15 +496,15 @@ p {
     transform: rotate(-7deg);
     width: 254px;
     height: 319px;
-    background: #fffefa;
-    border: 1px solid #e0d9ce;
+    background: var(--paper-front);
+    border: 1px solid var(--line);
     padding: 27px 27px
 }
 
 .paper-label {
     font-size: 6px;
     letter-spacing: 1.7px;
-    color: #918575
+    color: var(--text-faint)
 }
 
 .paper-front p {
@@ -446,7 +529,7 @@ p {
 
 .paper-front>span {
     font-size: 9px;
-    color: #918575
+    color: var(--text-faint)
 }
 
 .paper-number {
@@ -482,9 +565,9 @@ p {
     left: 3%;
     bottom: 9px;
     padding: 13px 21px;
-    border: 1px solid #d6d8ca;
+    border: 1px solid var(--ok-line);
     transform: rotate(-3deg);
-    background: #edf0e5;
+    background: var(--ok-soft);
     font-size: 14px;
     font-family: var(--serif)
 }
@@ -584,19 +667,19 @@ p {
     position: relative;
     overflow: hidden;
     padding: 21px 24px;
-    background: #e7e9dd;
-    color: #4b5948;
+    background: var(--cover-1-bg);
+    color: var(--cover-1-ink);
     border-radius: 3px
 }
 
 .book-tone-1 .book-cover {
-    background: #ede3d7;
-    color: #966346
+    background: var(--cover-2-bg);
+    color: var(--cover-2-ink)
 }
 
 .book-tone-2 .book-cover {
-    background: #e2e7e9;
-    color: #536d77
+    background: var(--cover-3-bg);
+    color: var(--cover-3-ink)
 }
 
 .cover-category {
@@ -642,14 +725,14 @@ p {
     height: 108px;
     left: calc(50% - 43px);
     top: 16px;
-    background: #a7af94;
+    background: var(--art-green-1);
     border-radius: 60px 60px 0 0;
     transform: rotate(-28deg);
     transform-origin: bottom center
 }
 
 .cover-art-0:after {
-    background: #718364;
+    background: var(--art-green-2);
     transform: rotate(29deg);
     width: 62px;
     left: calc(50% - 31px)
@@ -659,7 +742,7 @@ p {
     position: absolute;
     width: 1px;
     height: 122px;
-    background: #4b5948;
+    background: var(--art-green-3);
     left: 50%;
     top: 20px;
     z-index: 2;
@@ -670,7 +753,7 @@ p {
     position: absolute;
     width: 112px;
     height: 1px;
-    background: #82936f;
+    background: var(--art-green-4);
     left: calc(50% - 56px);
     top: 139px
 }
@@ -683,7 +766,7 @@ p {
     left: calc(50% - 68px);
     top: 35px;
     border-radius: 75px 75px 0 0;
-    background: #bd9471
+    background: var(--art-copper-1)
 }
 
 .cover-art-1:after {
@@ -694,8 +777,8 @@ p {
     left: calc(50% - 33px);
     top: 48px;
     border-radius: 40px 40px 0 0;
-    background: #e9ddca;
-    border: 1px solid #a97755
+    background: var(--art-copper-2);
+    border: 1px solid var(--art-copper-3)
 }
 
 .cover-art-1 span {
@@ -704,7 +787,7 @@ p {
     height: 31px;
     left: calc(50% + 58px);
     top: 12px;
-    background: #bd815c;
+    background: var(--art-copper-4);
     border-radius: 50%
 }
 
@@ -712,7 +795,7 @@ p {
     position: absolute;
     width: 130px;
     height: 1px;
-    background: #b29372;
+    background: var(--art-copper-5);
     left: calc(50% - 106px);
     top: 139px;
     z-index: 2
@@ -725,7 +808,7 @@ p {
     height: 88px;
     left: calc(50% - 65px);
     top: 40px;
-    background: #9cabb1;
+    background: var(--art-berry-1);
     transform: rotate(-12deg)
 }
 
@@ -736,8 +819,8 @@ p {
     height: 88px;
     left: calc(50% - 51px);
     top: 26px;
-    background: #eff0e8;
-    border: 1px solid #738b96;
+    background: var(--art-berry-2);
+    border: 1px solid var(--art-berry-3);
     transform: rotate(8deg)
 }
 
@@ -748,8 +831,8 @@ p {
     left: calc(50% - 30px);
     top: 56px;
     z-index: 2;
-    background: #9ba9aa;
-    box-shadow: 0 13px #9ba9aa, 0 26px #9ba9aa;
+    background: var(--art-berry-4);
+    box-shadow: 0 13px var(--art-berry-4), 0 26px var(--art-berry-4);
     transform: rotate(8deg)
 }
 
@@ -794,7 +877,7 @@ p {
 .upload-banner {
     margin: 56px 0 58px;
     padding: 32px 35px;
-    background: #f0ede6;
+    background: var(--surface-muted);
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -849,8 +932,8 @@ p {
     padding: 9px 25px;
     font-size: 12px;
     text-align: center;
-    background: #eee7db;
-    color: #796341
+    background: var(--surface-tint);
+    color: var(--primary)
 }
 
 .app-dialog {
@@ -866,7 +949,7 @@ p {
 }
 
 .app-dialog::backdrop {
-    background: #2b292651;
+    background: color-mix(in srgb, var(--text) 32%, transparent);
     backdrop-filter: blur(3px)
 }
 
@@ -906,8 +989,8 @@ p {
 }
 
 .form-control {
-    border: 1px solid #d9d3c9;
-    background: #fffdf9;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-soft);
     border-radius: 4px;
     padding: 12px 14px;
     color: var(--text);
@@ -915,13 +998,13 @@ p {
 }
 
 .form-control:focus {
-    background: #fffdf9;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px #b5714f15
+    background: var(--surface-soft);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 8%, transparent)
 }
 
 .form-control::placeholder {
-    color: #a39a8e
+    color: var(--text-faint)
 }
 
 .field-help {
@@ -931,8 +1014,8 @@ p {
 }
 
 .form-error {
-    color: #a74232;
-    border-left: 2px solid #bb6755;
+    color: var(--error);
+    border-left: 2px solid var(--error-line);
     padding-left: 10px;
     margin: 16px 0;
     font-size: 12px
@@ -945,20 +1028,20 @@ p {
     gap: 7px;
     text-align: center;
     padding: 22px 15px;
-    border: 1px dashed #c5b9a8;
+    border: 1px dashed var(--control);
     cursor: pointer;
     border-radius: 5px;
     margin-top: 20px;
-    background: #f5f1e9;
+    background: var(--surface-muted);
     position: relative
 }
 
 .upload-drop:hover {
-    border-color: var(--accent)
+    border-color: var(--primary)
 }
 
 .upload-drop:focus-within {
-    outline: 3px solid #b5714f80;
+    outline: 3px solid color-mix(in srgb, var(--primary) 50%, transparent);
     outline-offset: 2px
 }
 
@@ -1016,12 +1099,12 @@ p {
 }
 
 .choice-card:has(input:checked) {
-    border-color: var(--accent);
-    background: #b5714f06
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 2.4%, transparent)
 }
 
 .choice-card input {
-    accent-color: var(--accent);
+    accent-color: var(--primary);
     margin-top: 5px
 }
 
@@ -1050,7 +1133,7 @@ p {
     left: 50%;
     transform: translateX(-50%);
     background: var(--text);
-    color: #fff;
+    color: var(--on-accent);
     padding: 13px 20px;
     border-radius: 5px;
     font-size: 12px;
@@ -1131,7 +1214,7 @@ p {
 }
 
 .auth-flower {
-    color: #ded3c4;
+    color: var(--decor);
     font-size: 100px;
     margin-top: 10px
 }
@@ -1139,7 +1222,7 @@ p {
 .auth-panel {
     padding: 36px;
     border: 1px solid var(--line);
-    background: #fffdf9;
+    background: var(--surface-soft);
     border-radius: 4px;
     max-width: 450px
 }
@@ -1201,7 +1284,7 @@ p {
 
 .level-card {
     padding: 35px;
-    background: #eee9df;
+    background: var(--surface-tint);
     display: flex;
     flex-direction: column;
     align-items: flex-start
@@ -1211,7 +1294,7 @@ p {
     font-family: var(--serif);
     font-size: 92px;
     font-weight: 400;
-    color: var(--accent);
+    color: var(--primary);
     line-height: 1.4
 }
 
@@ -1261,7 +1344,7 @@ p {
 .axis-track {
     height: 4px;
     margin: 9px 0;
-    background: #eae5db;
+    background: var(--track);
     overflow: hidden;
     border-radius: 4px
 }
@@ -1269,7 +1352,7 @@ p {
 .axis-track>span {
     display: block;
     height: 100%;
-    background: var(--ok)
+    background: var(--ok-fill)
 }
 
 .reading-history {
@@ -1320,8 +1403,8 @@ p {
 }
 
 .info-note {
-    background: #efe9dd;
-    border-left: 2px solid var(--accent);
+    background: var(--surface-tint);
+    border-left: 2px solid var(--primary);
     padding: 14px 18px;
     font-size: 12px;
     margin-bottom: 20px
@@ -1390,13 +1473,13 @@ p {
 
 .reading-progress {
     height: 3px;
-    background: #e7e1d7
+    background: var(--track)
 }
 
 .reading-progress>span {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--primary);
     transition: width .3s
 }
 
@@ -1410,7 +1493,7 @@ p {
 .reader-level>span {
     font-family: var(--serif);
     font-size: 32px;
-    color: var(--accent)
+    color: var(--primary)
 }
 
 .reader-level small {
@@ -1435,13 +1518,13 @@ p {
 
 .mini-axis>i {
     grid-column: 1/-1;
-    background: #e5e1d8;
+    background: var(--track);
     height: 3px
 }
 
 .mini-axis>i>span {
     display: block;
-    background: var(--ok);
+    background: var(--ok-fill);
     height: 3px;
     transition: width .3s
 }
@@ -1527,7 +1610,7 @@ p {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--ok)
+    background: var(--ok-fill)
 }
 
 .reading-language {
@@ -1598,24 +1681,24 @@ p {
 }
 
 .word.level-3 {
-    text-decoration-color: #c9bea855
+    text-decoration-color: var(--word-level-3)
 }
 
 .word.level-4 {
-    text-decoration-color: #b89a7d88
+    text-decoration-color: var(--word-level-4)
 }
 
 .word.level-5 {
-    text-decoration-color: #b5714faa
+    text-decoration-color: var(--word-level-5)
 }
 
 .word.level-6 {
-    text-decoration-color: #955536dd
+    text-decoration-color: var(--word-level-6)
 }
 
 .word.unknown {
     text-decoration-style: dotted;
-    text-decoration-color: #9d928766
+    text-decoration-color: var(--word-unknown)
 }
 
 .reading-bottom {
@@ -1662,12 +1745,12 @@ p {
 }
 
 .reader-notice {
-    border-left: 2px solid var(--accent);
+    border-left: 2px solid var(--primary);
     padding: 10px 15px;
     margin-bottom: 20px;
     font-size: 12px;
     line-height: 1.7;
-    background: #f3eee5
+    background: var(--surface-muted)
 }
 
 .mobile-back {
@@ -1679,11 +1762,11 @@ p {
     z-index: 35;
     display: flex;
     max-width: calc(100vw - 16px);
-    background: var(--text);
-    color: white;
+    background: var(--primary);
+    color: var(--on-accent);
     border-radius: 28px;
     padding: 6px;
-    box-shadow: 0 6px 20px #2b292620
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--text) 12.5%, transparent)
 }
 
 .selection-menu button {
@@ -1696,11 +1779,11 @@ p {
 }
 
 .selection-menu button+button {
-    border-left: 1px solid #ffffff25
+    border-left: 1px solid color-mix(in srgb, var(--on-accent) 14.5%, transparent)
 }
 
 .selection-menu button:hover {
-    color: #e8b293
+    color: var(--accent-light)
 }
 
 .result-drawer {
@@ -1708,12 +1791,12 @@ p {
     bottom: 0;
     left: 0;
     right: 0;
-    border-top: 1px solid #d7d0c6;
-    background: #fffdf9;
+    border-top: 1px solid var(--line-strong);
+    background: var(--surface-soft);
     z-index: 40;
     max-height: 51dvh;
     overflow-y: auto;
-    box-shadow: 0 -8px 40px #2b292608;
+    box-shadow: 0 -8px 40px color-mix(in srgb, var(--text) 3%, transparent);
     animation: slide-up .18s ease-out
 }
 
@@ -1828,7 +1911,7 @@ p {
 .morph-part strong {
     font-family: var(--serif);
     font-size: 19px;
-    color: var(--accent);
+    color: var(--primary);
     font-weight: 450
 }
 
@@ -1875,7 +1958,7 @@ p {
     font-family: var(--serif);
     font-size: 16px;
     font-weight: 450;
-    color: var(--accent);
+    color: var(--primary);
     margin-right: 7px
 }
 
@@ -1896,10 +1979,10 @@ p {
 }
 
 .adaptation-panel {
-    border-left: 2px solid var(--ok);
+    border-left: 2px solid var(--ok-fill);
     padding: 18px 22px;
     margin-bottom: 25px;
-    background: #f0f1e9
+    background: var(--ok-soft)
 }
 
 .adaptation-panel .eyebrow {
@@ -1967,7 +2050,7 @@ p {
 .quiz-option {
     background: transparent;
     color: var(--text);
-    border: 1px solid #d9d3c8;
+    border: 1px solid var(--line-strong);
     border-radius: 4px;
     padding: 14px 16px;
     display: flex;
@@ -1983,18 +2066,18 @@ p {
     width: 16px;
     height: 16px;
     flex: none;
-    border: 1px solid #b5aa99;
+    border: 1px solid var(--control-strong);
     border-radius: 50%
 }
 
 .quiz-option:not(:disabled):hover {
-    border-color: var(--accent);
-    background: #b5714f06
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 2.4%, transparent)
 }
 
 .quiz-option.correct {
     border-color: var(--ok);
-    background: #72806e09
+    background: color-mix(in srgb, var(--ok) 3.5%, transparent)
 }
 
 .quiz-option.correct:before {
@@ -2004,7 +2087,7 @@ p {
 }
 
 .quiz-option.incorrect {
-    border-color: #b86c58
+    border-color: var(--error-line)
 }
 
 .quiz-option:disabled {
@@ -2016,12 +2099,12 @@ p {
     margin-top: 18px;
     padding: 14px 16px;
     border-left: 2px solid var(--ok);
-    background: #72806e0a
+    background: color-mix(in srgb, var(--ok) 4%, transparent)
 }
 
 .quiz-verdict.incorrect {
-    border-color: #b86c58;
-    background: #b86c5808
+    border-color: var(--error-line);
+    background: color-mix(in srgb, var(--error-line) 3%, transparent)
 }
 
 .quiz-verdict strong {
@@ -3006,7 +3089,7 @@ p {
     letter-spacing: 0;
     margin: -10px 0 28px;
     padding: 0 0 13px 16px;
-    border-left: 2px solid #d8ddcf;
+    border-left: 2px solid var(--ok-line);
     color: var(--muted)
 }
 
@@ -3124,14 +3207,14 @@ p {
 
 .delete-book:hover,
 .delete-book:focus-visible {
-    color: #983b34;
-    background: #983b3410
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 6%, transparent)
 }
 
 .btn-danger {
-    background: #983b34;
-    border-color: #983b34;
-    color: white
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--on-accent)
 }
 
 .shelf-pagination,
