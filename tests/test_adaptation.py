@@ -134,10 +134,48 @@ def test_repeated_help_on_one_page_reads_it_one_level_down_without_counting_an_a
     struggling = scoring.knobs({"level": 3.0, "page_help": scoring.HELP_THRESHOLD})
 
     assert calm["level"] == 3.0 and struggling["level"] == 2.0
-    assert struggling["lexical_threshold"] == calm["lexical_threshold"] - 1
+    assert struggling["lexical_threshold"] < calm["lexical_threshold"]
     assert scoring.knobs({"level": 1.0, "page_help": 9})["level"] == 1.0
     nudged = scoring._advance({"level": 3.0, "rate_concrete": 0.5, "attempts_concrete": 4}, "concrete", False, count_attempt=False)
     assert nudged["rate_concrete"] == pytest.approx(0.35) and nudged["attempts_concrete"] == 4
+
+
+def test_a_gloss_that_merely_repeats_the_word_is_not_shown():
+    name = token("Булат", lemma="булат", translation_ru="булат", level=3, end=5)
+    word = token("сукмак", lemma="сукмак", translation_ru="тропинка", level=4, start=6, end=12)
+    glosses, _ = adapt._hints(analysis("Булат сукмак", [name, word]), scoring.knobs({"level": 1.0}))
+    assert [gloss["surface"] for gloss in glosses] == ["сукмак"]
+
+
+def test_the_generator_inflects_a_replacement_and_declines_uncertain_output(monkeypatch, tmp_path):
+    import subprocess
+    from app import morph
+    (tmp_path / "tat.automorf.bin").touch()
+    (tmp_path / "tat.autogen.bin").touch()
+    monkeypatch.setattr(morph, "_binary", lambda: tmp_path / "tat.automorf.bin")
+    monkeypatch.setattr(morph, "_executable", lambda: "/usr/bin/lt-proc")
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs["input"]))
+        return subprocess.CompletedProcess(command, 0, "җырлый\n" if "җырла" in kwargs["input"] else "#юл\n", "")
+
+    monkeypatch.setattr(morph.subprocess, "run", run)
+    assert morph.generate("җырла", "v", ["<tv>", "<prc_impf>"]) == "җырлый"
+    assert calls[0][0][1] == "-g" and calls[0][0][2].endswith("tat.autogen.bin") and calls[0][1] == "^җырла<v><tv><prc_impf>$\n"
+    assert morph.generate("юл", "n", []) is None
+
+
+def _generator(lemma, pos, tags):
+    forms = {"җырла": "җырлый", "юл": "юл", "бала": "баласына"}
+    return None if "<iv>" in tags else forms.get(lemma)
+
+
+def test_glosses_skip_one_letter_and_transliterated_machine_translations():
+    assert not adapt._informative(token("әз", lemma="әз", translation_ru="н"))
+    assert not adapt._informative(token("Биниһая", lemma="биниһая", translation_ru="бинихая"))
+    assert not adapt._informative(token("Булат", lemma="булат", translation_ru="булат"))
+    assert adapt._informative(token("сукмак", lemma="сукмак", translation_ru="тропинка"))
 
 
 def test_full_validation_passes_only_after_all_checks(monkeypatch):

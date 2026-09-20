@@ -36,7 +36,8 @@ def init_db() -> None:
         if "description" not in columns:
             conn.execute("ALTER TABLE documents ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         for name, definition in (("audience", "TEXT NOT NULL DEFAULT 'adults'"),
-                                 ("content_rating", "TEXT NOT NULL DEFAULT 'unreviewed'")):
+                                 ("content_rating", "TEXT NOT NULL DEFAULT 'unreviewed'"),
+                                 ("genre", "TEXT NOT NULL DEFAULT 'story'")):
             if name not in columns:
                 conn.execute(f"ALTER TABLE documents ADD COLUMN {name} {definition}")
         columns = {row[1] for row in conn.execute("PRAGMA table_info(quiz_questions)")}
@@ -49,9 +50,15 @@ def init_db() -> None:
             ("level_reviewed", "INTEGER NOT NULL DEFAULT 0"),
             ("mapping_status", "TEXT NOT NULL DEFAULT 'none'"),
             ("mapping_relation", "TEXT NOT NULL DEFAULT 'synonym'"),
+            ("mapping_source", "TEXT"),
+            ("translation_source", "TEXT"),
         ):
             if name not in columns:
                 conn.execute(f"ALTER TABLE lexicon ADD COLUMN {name} {definition}")
+        if "translation_source" not in columns:
+            # Dictionary glosses predate the column; machine translations are marked by their own seed.
+            conn.execute("""UPDATE lexicon SET translation_source='apertium-tat-rus'
+                            WHERE source LIKE 'apertium%' AND translation_ru IS NOT NULL AND trim(translation_ru)<>''""")
         from app.account_schema import ensure_account_schema
         ensure_account_schema(conn)
         conn.executescript("""

@@ -1,0 +1,10 @@
+{
+  "service": "Yandex Translate API v2",
+  "url": "https://translate.api.cloud.yandex.net/translate/v2/translate",
+  "direction": "tt-ru",
+  "date": "2026-09-20",
+  "count": 17222,
+  "rejected": 6003,
+  "characters": 194049,
+  "note": "Machine translations of isolated lemmas (verbs as verbal nouns); only rows without a dictionary gloss use them."
+}

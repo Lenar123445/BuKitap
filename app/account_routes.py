@@ -1,9 +1,11 @@
 """Profile and a short placement screen. Moderation lives in scripts/admin.py; there is no web admin."""
+import time
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from app import auth
-from app.account_schema import AUDIENCES, LEVELS, apply_level, parse_audience, parse_level
+from app.account_schema import GENRES, LEVELS, apply_level, parse_birth_year, parse_genres, parse_level, split_genres
 from app.db import get_db
 
 router = APIRouter()
@@ -38,11 +40,13 @@ def profile(request: Request):
         sessions = [dict(row) for row in conn.execute("""SELECT s.*,d.title,d.page_count FROM reading_sessions s
             JOIN documents d ON d.id=s.doc_id WHERE s.user_id=? ORDER BY s.created_at DESC LIMIT 50""", (user["id"],))]
     notice = {"level": "Уровень обновлён. Он учтён и в уже начатых историях.",
-              "audience": "Читательская группа сохранена.",
+              "genres": "Любимые жанры сохранены. Библиотека покажет их первыми.",
+              "birth_year": "Год рождения сохранён. Изменить его нельзя.",
               "placement": "Ориентировочный уровень сохранён. Его можно уточнить вручную.",
               "reset": "Общий уровень и показатели сброшены. Отдельные сеансы сохранены."}.get(request.query_params.get("saved", ""))
-    return render(request, "profile.html", user=user, state=state, sessions=sessions,
-                  levels=LEVELS, audiences=AUDIENCES, notice=notice)
+    return render(request, "profile.html", user=user, state=state, sessions=sessions, levels=LEVELS,
+                  genres=GENRES, chosen_genres=split_genres(user["genres"]), notice=notice,
+                  current_year=time.gmtime().tm_year)
 
 
 @router.post("/profile/level")
@@ -69,18 +73,39 @@ async def reset_progress(request: Request):
     return RedirectResponse("/profile?saved=reset", 303)
 
 
-@router.post("/profile/audience")
-async def set_audience(request: Request):
+@router.post("/profile/genres")
+async def set_genres(request: Request):
     form = await request.form()
     auth.check_csrf(request, str(form.get("csrf_token", "")))
     user = auth.ensure_user(request)
     try:
-        audience = parse_audience(form.get("audience"))
+        genres = parse_genres(form.getlist("genres"))
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     with get_db() as conn:
-        conn.execute("UPDATE users SET audience=? WHERE id=?", (audience, user["id"]))
-    return RedirectResponse("/profile?saved=audience", 303)
+        conn.execute("UPDATE users SET genres=? WHERE id=?", (",".join(genres), user["id"]))
+    return RedirectResponse("/profile?saved=genres", 303)
+
+
+@router.post("/profile/birth-year")
+async def set_birth_year(request: Request):
+    """Set once and never changed, so the 18+ gate cannot be toggled; guests stay minors."""
+    form = await request.form()
+    auth.check_csrf(request, str(form.get("csrf_token", "")))
+    user = auth.ensure_user(request)
+    if user["is_guest"]:
+        raise HTTPException(403, "Год рождения указывают только зарегистрированные читатели.")
+    if user["birth_year"] is not None:
+        raise HTTPException(400, "Год рождения уже указан и не меняется.")
+    try:
+        year = parse_birth_year(form.get("birth_year"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    with get_db() as conn:
+        changed = conn.execute("UPDATE users SET birth_year=? WHERE id=? AND birth_year IS NULL", (year, user["id"])).rowcount
+    if not changed:
+        raise HTTPException(400, "Год рождения уже указан и не меняется.")
+    return RedirectResponse("/profile?saved=birth_year", 303)
 
 
 @router.get("/placement")

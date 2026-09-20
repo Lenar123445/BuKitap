@@ -1,0 +1,1494 @@
+{
+ "method": "LaBSE cosine between the two Tatar lemmas",
+ "min_similarity": 0.8,
+ "links": [
+  {
+   "hard": "автономияле",
+   "pos": "adj",
+   "hard_level": 3,
+   "simple": "автоном",
+   "similarity": 0.852,
+   "gloss": "автономный"
+  },
+  {
+   "hard": "азык",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "аш",
+   "similarity": 0.822,
+   "gloss": "пища"
+  },
+  {
+   "hard": "аклы",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "ак",
+   "similarity": 0.847,
+   "gloss": "белый"
+  },
+  {
+   "hard": "акын",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "шагыйрь",
+   "similarity": 0.936,
+   "gloss": "поэт"
+  },
+  {
+   "hard": "алтынкаем",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "алтын",
+   "similarity": 0.891,
+   "gloss": "золото"
+  },
+  {
+   "hard": "алтынкүз",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "алтын",
+   "similarity": 0.808,
+   "gloss": "золото"
+  },
+  {
+   "hard": "алтыным",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "алтын",
+   "similarity": 0.847,
+   "gloss": "золото"
+  },
+  {
+   "hard": "аман-саулык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "сәламәтлек",
+   "similarity": 0.938,
+   "gloss": "здоровье"
+  },
+  {
+   "hard": "аркау",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "арка",
+   "similarity": 0.89,
+   "gloss": "спина"
+  },
+  {
+   "hard": "атаулы",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "исемле",
+   "similarity": 0.818,
+   "gloss": "именитый"
+  },
+  {
+   "hard": "атнакөн",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "атна",
+   "similarity": 0.909,
+   "gloss": "неделя"
+  },
+  {
+   "hard": "атналык",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "атна",
+   "similarity": 0.909,
+   "gloss": "неделя"
+  },
+  {
+   "hard": "ахыргы",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "соңгы",
+   "similarity": 0.894,
+   "gloss": "последний"
+  },
+  {
+   "hard": "ахырда",
+   "pos": "adv",
+   "hard_level": 6,
+   "simple": "ахырында",
+   "similarity": 0.912,
+   "gloss": "в конце"
+  },
+  {
+   "hard": "ачыш",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "ачыл",
+   "similarity": 0.84,
+   "gloss": "открываться"
+  },
+  {
+   "hard": "бакчалык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "бакча",
+   "similarity": 0.926,
+   "gloss": "сад"
+  },
+  {
+   "hard": "батыш",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "көнбатыш",
+   "similarity": 0.893,
+   "gloss": "запад"
+  },
+  {
+   "hard": "башкарын",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "башкар",
+   "similarity": 0.944,
+   "gloss": "исполнять"
+  },
+  {
+   "hard": "бергәләп",
+   "pos": "adj",
+   "hard_level": 3,
+   "simple": "бергә",
+   "similarity": 0.967,
+   "gloss": "совместно"
+  },
+  {
+   "hard": "бин",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "бина",
+   "similarity": 0.847,
+   "gloss": "здание"
+  },
+  {
+   "hard": "бланк",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "бланка",
+   "similarity": 0.982,
+   "gloss": "бланки"
+  },
+  {
+   "hard": "буга",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "бу",
+   "similarity": 0.835,
+   "gloss": "это"
+  },
+  {
+   "hard": "булак",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "чыганак",
+   "similarity": 0.842,
+   "gloss": "источник"
+  },
+  {
+   "hard": "бүгендә",
+   "pos": "adv",
+   "hard_level": 6,
+   "simple": "бүген",
+   "similarity": 0.976,
+   "gloss": "сегодня"
+  },
+  {
+   "hard": "бәйләнешле",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "бәйле",
+   "similarity": 0.934,
+   "gloss": "связать"
+  },
+  {
+   "hard": "губерния",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "губернасы",
+   "similarity": 0.89,
+   "gloss": "губернии"
+  },
+  {
+   "hard": "дәлаләт",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "дәлил",
+   "similarity": 0.877,
+   "gloss": "доказательство"
+  },
+  {
+   "hard": "дәү әти",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "бабай",
+   "similarity": 0.844,
+   "gloss": "дедушка"
+  },
+  {
+   "hard": "дәүләти",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "дәүләт",
+   "similarity": 0.986,
+   "gloss": "государственный"
+  },
+  {
+   "hard": "жизни",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "тормыш",
+   "similarity": 0.885,
+   "gloss": "жизнь"
+  },
+  {
+   "hard": "журналистка",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "журналист",
+   "similarity": 0.967,
+   "gloss": "журналистика"
+  },
+  {
+   "hard": "журналистлык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "журналист",
+   "similarity": 0.888,
+   "gloss": "журналистика"
+  },
+  {
+   "hard": "журналчы",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "журналист",
+   "similarity": 0.839,
+   "gloss": "журналистика"
+  },
+  {
+   "hard": "замана",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "вакыт",
+   "similarity": 0.864,
+   "gloss": "время"
+  },
+  {
+   "hard": "зарур",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "кирәк",
+   "similarity": 0.895,
+   "gloss": "необходимый"
+  },
+  {
+   "hard": "зарури",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "кирәк",
+   "similarity": 0.879,
+   "gloss": "необходимый"
+  },
+  {
+   "hard": "зуп-зур",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "зур",
+   "similarity": 0.838,
+   "gloss": "большой"
+  },
+  {
+   "hard": "зәп-зәңгәр",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "зәңгәр",
+   "similarity": 0.884,
+   "gloss": "голубой"
+  },
+  {
+   "hard": "инкыйлап",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "инкыйлаб",
+   "similarity": 0.853,
+   "gloss": "революция"
+  },
+  {
+   "hard": "институция",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "институт",
+   "similarity": 0.882,
+   "gloss": "институты"
+  },
+  {
+   "hard": "исәпләш",
+   "pos": "v",
+   "hard_level": 5,
+   "simple": "исәплән",
+   "similarity": 0.845,
+   "gloss": "считаться"
+  },
+  {
+   "hard": "иҗатташ",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "иҗат",
+   "similarity": 0.921,
+   "gloss": "творчество"
+  },
+  {
+   "hard": "иҗатташлык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "иҗат",
+   "similarity": 0.881,
+   "gloss": "творчество"
+  },
+  {
+   "hard": "иҗаты",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "иҗат",
+   "similarity": 0.974,
+   "gloss": "творчество"
+  },
+  {
+   "hard": "йогынтылылык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "йогынты",
+   "similarity": 0.859,
+   "gloss": "влияние"
+  },
+  {
+   "hard": "йорт-җир",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "йорт",
+   "similarity": 0.803,
+   "gloss": "дом"
+  },
+  {
+   "hard": "кабуллык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кабул",
+   "similarity": 0.865,
+   "gloss": "прием"
+  },
+  {
+   "hard": "каны",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "кан",
+   "similarity": 0.923,
+   "gloss": "кровь"
+  },
+  {
+   "hard": "капма-каршы",
+   "pos": "adj",
+   "hard_level": 3,
+   "simple": "каршы",
+   "similarity": 0.872,
+   "gloss": "противоположный"
+  },
+  {
+   "hard": "каран",
+   "pos": "v",
+   "hard_level": 5,
+   "simple": "кара",
+   "similarity": 0.855,
+   "gloss": "смотреть"
+  },
+  {
+   "hard": "катлау",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "катлам",
+   "similarity": 0.828,
+   "gloss": "слой"
+  },
+  {
+   "hard": "кием-тотым",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кием",
+   "similarity": 0.903,
+   "gloss": "одежда"
+  },
+  {
+   "hard": "киемлек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кием",
+   "similarity": 0.921,
+   "gloss": "одежда"
+  },
+  {
+   "hard": "кирәкле",
+   "pos": "adj",
+   "hard_level": 3,
+   "simple": "кирәк",
+   "similarity": 0.944,
+   "gloss": "нужный"
+  },
+  {
+   "hard": "киңкүләм",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "киң",
+   "similarity": 0.88,
+   "gloss": "широкий"
+  },
+  {
+   "hard": "командан",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "командалык",
+   "similarity": 0.932,
+   "gloss": "командные"
+  },
+  {
+   "hard": "командарм",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "командалык",
+   "similarity": 0.897,
+   "gloss": "командные"
+  },
+  {
+   "hard": "командор",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "командалык",
+   "similarity": 0.805,
+   "gloss": "командные"
+  },
+  {
+   "hard": "куркынычлык",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "куркыныч",
+   "similarity": 0.902,
+   "gloss": "опасность"
+  },
+  {
+   "hard": "куркынычлылык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "куркыныч",
+   "similarity": 0.855,
+   "gloss": "опасность"
+  },
+  {
+   "hard": "кыенсын",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "кыенлаш",
+   "similarity": 0.826,
+   "gloss": "затрудняться"
+  },
+  {
+   "hard": "кыз бала",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "кыз",
+   "similarity": 0.902,
+   "gloss": "девочка"
+  },
+  {
+   "hard": "кызчык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кыз",
+   "similarity": 0.846,
+   "gloss": "девочка"
+  },
+  {
+   "hard": "кып-кызу",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "кызу",
+   "similarity": 0.822,
+   "gloss": "жаркий"
+  },
+  {
+   "hard": "кып-кызыл",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "кызыл",
+   "similarity": 0.882,
+   "gloss": "красный"
+  },
+  {
+   "hard": "кырга",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кыр",
+   "similarity": 0.897,
+   "gloss": "поле"
+  },
+  {
+   "hard": "кыскача",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "кыска",
+   "similarity": 0.929,
+   "gloss": "короткий"
+  },
+  {
+   "hard": "кытайча",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кытай",
+   "similarity": 0.949,
+   "gloss": "китайский"
+  },
+  {
+   "hard": "кыяташ",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кыя",
+   "similarity": 0.832,
+   "gloss": "скала"
+  },
+  {
+   "hard": "күпкатлы",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "күпсанлы",
+   "similarity": 0.945,
+   "gloss": "многоборье"
+  },
+  {
+   "hard": "күпчелеге",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "күпчелек",
+   "similarity": 0.934,
+   "gloss": "большинство"
+  },
+  {
+   "hard": "күтәрен",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "күтәрел",
+   "similarity": 0.826,
+   "gloss": "подниматься"
+  },
+  {
+   "hard": "күтәрт",
+   "pos": "v",
+   "hard_level": 5,
+   "simple": "күтәр",
+   "similarity": 0.981,
+   "gloss": "поднимать"
+  },
+  {
+   "hard": "көмешле",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "көмеш",
+   "similarity": 0.936,
+   "gloss": "серебряный"
+  },
+  {
+   "hard": "литераторство",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "әдәбият",
+   "similarity": 0.83,
+   "gloss": "литература"
+  },
+  {
+   "hard": "магазин",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "кибет",
+   "similarity": 0.935,
+   "gloss": "магазин"
+  },
+  {
+   "hard": "мап-матур",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "матур",
+   "similarity": 0.81,
+   "gloss": "красивый"
+  },
+  {
+   "hard": "матбугатчылык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "матбугат",
+   "similarity": 0.927,
+   "gloss": "пресса"
+  },
+  {
+   "hard": "милләтле",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "милли",
+   "similarity": 0.803,
+   "gloss": "национальный"
+  },
+  {
+   "hard": "мохите",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "мохит",
+   "similarity": 0.886,
+   "gloss": "среда"
+  },
+  {
+   "hard": "мрамор",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "мәрмәр",
+   "similarity": 0.864,
+   "gloss": "мраморный"
+  },
+  {
+   "hard": "мәдрәсәдәш",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "мәдрәсә",
+   "similarity": 0.854,
+   "gloss": "медресе"
+  },
+  {
+   "hard": "мәдрәсәи",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "мәдрәсә",
+   "similarity": 0.976,
+   "gloss": "медресе"
+  },
+  {
+   "hard": "мәдәнилек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "мәдәният",
+   "similarity": 0.914,
+   "gloss": "культура"
+  },
+  {
+   "hard": "мәдәниятле",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "мәдәни",
+   "similarity": 0.94,
+   "gloss": "культурный"
+  },
+  {
+   "hard": "мөмкинчелек",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "мөмкинлеге",
+   "similarity": 0.934,
+   "gloss": "возможности"
+  },
+  {
+   "hard": "мөстәкыйльлек",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "бәйсезлек",
+   "similarity": 0.931,
+   "gloss": "самостоятельность"
+  },
+  {
+   "hard": "неравенство",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "тигезлек",
+   "similarity": 0.812,
+   "gloss": "равенство"
+  },
+  {
+   "hard": "нәрсә",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "әйбер",
+   "similarity": 0.803,
+   "gloss": "вещь"
+  },
+  {
+   "hard": "нәсел-нәсәп",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "нәсел",
+   "similarity": 0.895,
+   "gloss": "род"
+  },
+  {
+   "hard": "нәселлелек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "нәсел",
+   "similarity": 0.916,
+   "gloss": "род"
+  },
+  {
+   "hard": "нәсех",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "нәсел",
+   "similarity": 0.828,
+   "gloss": "род"
+  },
+  {
+   "hard": "оештырылыш",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "оешма",
+   "similarity": 0.884,
+   "gloss": "организация"
+  },
+  {
+   "hard": "озакламый",
+   "pos": "adv",
+   "hard_level": 4,
+   "simple": "тиздән",
+   "similarity": 0.863,
+   "gloss": "вскоре"
+  },
+  {
+   "hard": "озынлык",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "озынлыгы",
+   "similarity": 0.953,
+   "gloss": "длина"
+  },
+  {
+   "hard": "официаль",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "рәсми",
+   "similarity": 0.916,
+   "gloss": "официальный"
+  },
+  {
+   "hard": "очраш",
+   "pos": "v",
+   "hard_level": 3,
+   "simple": "очра",
+   "similarity": 0.876,
+   "gloss": "встречаться"
+  },
+  {
+   "hard": "превосходительство",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "өстенлек",
+   "similarity": 0.895,
+   "gloss": "превосходство"
+  },
+  {
+   "hard": "пресс",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "матбугат",
+   "similarity": 0.836,
+   "gloss": "пресса"
+  },
+  {
+   "hard": "приём",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "кабул",
+   "similarity": 0.912,
+   "gloss": "прием"
+  },
+  {
+   "hard": "ризык",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "аш",
+   "similarity": 0.827,
+   "gloss": "пища"
+  },
+  {
+   "hard": "руководительство",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "җитәкчелек",
+   "similarity": 0.891,
+   "gloss": "руководство"
+  },
+  {
+   "hard": "сакчы",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "саклау",
+   "similarity": 0.872,
+   "gloss": "охрана"
+  },
+  {
+   "hard": "сакчылык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "саклау",
+   "similarity": 0.873,
+   "gloss": "охрана"
+  },
+  {
+   "hard": "салкынлык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "салкын",
+   "similarity": 0.87,
+   "gloss": "холод"
+  },
+  {
+   "hard": "саулык",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "сәламәтлек",
+   "similarity": 0.914,
+   "gloss": "здоровье"
+  },
+  {
+   "hard": "семейство",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "гаилә",
+   "similarity": 0.955,
+   "gloss": "семья"
+  },
+  {
+   "hard": "сотворчество",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "иҗат",
+   "similarity": 0.928,
+   "gloss": "творчество"
+  },
+  {
+   "hard": "соңра",
+   "pos": "adv",
+   "hard_level": 6,
+   "simple": "соңрак",
+   "similarity": 0.807,
+   "gloss": "позже"
+  },
+  {
+   "hard": "стабильлек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "тотрыклылык",
+   "similarity": 0.958,
+   "gloss": "стабильность"
+  },
+  {
+   "hard": "суык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "салкын",
+   "similarity": 0.879,
+   "gloss": "холод"
+  },
+  {
+   "hard": "сыза",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "сызык",
+   "similarity": 0.845,
+   "gloss": "черта"
+  },
+  {
+   "hard": "сый-хөрмәт",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "хөрмәт",
+   "similarity": 0.971,
+   "gloss": "уважение"
+  },
+  {
+   "hard": "сылтау",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "сәбәп",
+   "similarity": 0.826,
+   "gloss": "повод¹"
+  },
+  {
+   "hard": "сып-сыек",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "сыек",
+   "similarity": 0.813,
+   "gloss": "жидкий"
+  },
+  {
+   "hard": "сәнгатьчелек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "сәнгате",
+   "similarity": 0.851,
+   "gloss": "искусство"
+  },
+  {
+   "hard": "сәясәтчелек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "сәясәт",
+   "similarity": 0.888,
+   "gloss": "политика"
+  },
+  {
+   "hard": "сәүдәгәрлек",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "сәүдә",
+   "similarity": 0.914,
+   "gloss": "торговля"
+  },
+  {
+   "hard": "сәүдәчелек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "сәүдә",
+   "similarity": 0.937,
+   "gloss": "торговля"
+  },
+  {
+   "hard": "табибә",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "табиб",
+   "similarity": 0.945,
+   "gloss": "врач"
+  },
+  {
+   "hard": "тизлек",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "тизлеге",
+   "similarity": 0.921,
+   "gloss": "скорость"
+  },
+  {
+   "hard": "томаналык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "томанлык",
+   "similarity": 0.956,
+   "gloss": "туманность"
+  },
+  {
+   "hard": "томанлылык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "томанлык",
+   "similarity": 0.936,
+   "gloss": "туманность"
+  },
+  {
+   "hard": "тораклык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "торак",
+   "similarity": 0.926,
+   "gloss": "жилище"
+  },
+  {
+   "hard": "тотрыклык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "тотрыклылык",
+   "similarity": 0.987,
+   "gloss": "стабильность"
+  },
+  {
+   "hard": "тотрыксызлыкка",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "тотрыксызлык",
+   "similarity": 0.831,
+   "gloss": "нестабильность"
+  },
+  {
+   "hard": "тукым",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "тукыма",
+   "similarity": 0.882,
+   "gloss": "ткань"
+  },
+  {
+   "hard": "турак",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "торак",
+   "similarity": 0.803,
+   "gloss": "жилище"
+  },
+  {
+   "hard": "түбәнлек",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "үзәнлек",
+   "similarity": 0.865,
+   "gloss": "низменность"
+  },
+  {
+   "hard": "түн",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "төн",
+   "similarity": 0.973,
+   "gloss": "ночь"
+  },
+  {
+   "hard": "тәшкиләт",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "тәшкил",
+   "similarity": 0.888,
+   "gloss": "состав"
+  },
+  {
+   "hard": "төзет",
+   "pos": "v",
+   "hard_level": 4,
+   "simple": "төзел",
+   "similarity": 0.908,
+   "gloss": "создание"
+  },
+  {
+   "hard": "төрле-төрле",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "төрле",
+   "similarity": 0.948,
+   "gloss": "разный"
+  },
+  {
+   "hard": "уентык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "уен",
+   "similarity": 0.819,
+   "gloss": "игра"
+  },
+  {
+   "hard": "уйлан",
+   "pos": "v",
+   "hard_level": 3,
+   "simple": "уйланыл",
+   "similarity": 0.833,
+   "gloss": "задуматься"
+  },
+  {
+   "hard": "уку-укыту",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "укыту",
+   "similarity": 0.91,
+   "gloss": "обучение"
+  },
+  {
+   "hard": "укыш",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "укы",
+   "similarity": 0.827,
+   "gloss": "читать"
+  },
+  {
+   "hard": "управа",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "идарә",
+   "similarity": 0.916,
+   "gloss": "управление"
+  },
+  {
+   "hard": "урманлык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "урман",
+   "similarity": 0.881,
+   "gloss": "лес"
+  },
+  {
+   "hard": "урталык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "урта",
+   "similarity": 0.893,
+   "gloss": "середина"
+  },
+  {
+   "hard": "уртанчы",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "урта",
+   "similarity": 0.859,
+   "gloss": "средний"
+  },
+  {
+   "hard": "урысча",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "рус",
+   "similarity": 0.873,
+   "gloss": "русский"
+  },
+  {
+   "hard": "уңышлык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "уңыш",
+   "similarity": 0.894,
+   "gloss": "успех"
+  },
+  {
+   "hard": "уңышлылык",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "уңыш",
+   "similarity": 0.912,
+   "gloss": "успех"
+  },
+  {
+   "hard": "уңышы",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "уңыш",
+   "similarity": 0.976,
+   "gloss": "успех"
+  },
+  {
+   "hard": "формалаштыр",
+   "pos": "v",
+   "hard_level": 3,
+   "simple": "формалаш",
+   "similarity": 0.976,
+   "gloss": "формирование"
+  },
+  {
+   "hard": "фрукт",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "җиләк-җимеш",
+   "similarity": 0.812,
+   "gloss": "фрукты"
+  },
+  {
+   "hard": "фәлсәфәче",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "фәлсәфә",
+   "similarity": 0.83,
+   "gloss": "философия"
+  },
+  {
+   "hard": "фәна",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "фән",
+   "similarity": 0.964,
+   "gloss": "наука"
+  },
+  {
+   "hard": "хат-хәбәр",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "хәбәр",
+   "similarity": 0.835,
+   "gloss": "весть"
+  },
+  {
+   "hard": "хатирә",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "истәлек",
+   "similarity": 0.871,
+   "gloss": "воспоминание"
+  },
+  {
+   "hard": "хатынша",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "хатын",
+   "similarity": 0.856,
+   "gloss": "жена"
+  },
+  {
+   "hard": "хикәят",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "хикәя",
+   "similarity": 0.992,
+   "gloss": "рассказ"
+  },
+  {
+   "hard": "хода",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "ходай",
+   "similarity": 0.912,
+   "gloss": "бог"
+  },
+  {
+   "hard": "хокуклык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "хокук",
+   "similarity": 0.948,
+   "gloss": "право"
+  },
+  {
+   "hard": "хуҗалыкчылык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "хуҗалык",
+   "similarity": 0.91,
+   "gloss": "хозяйство"
+  },
+  {
+   "hard": "чыгышын",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "чыгыш",
+   "similarity": 0.838,
+   "gloss": "происхождение"
+  },
+  {
+   "hard": "шигырьче",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "шагыйрь",
+   "similarity": 0.854,
+   "gloss": "поэт"
+  },
+  {
+   "hard": "эзлек",
+   "pos": "n",
+   "hard_level": 4,
+   "simple": "эзлеклелек",
+   "similarity": 0.826,
+   "gloss": "последовательность"
+  },
+  {
+   "hard": "эчкәре",
+   "pos": "adj",
+   "hard_level": 6,
+   "simple": "эчке",
+   "similarity": 0.805,
+   "gloss": "внутренний"
+  },
+  {
+   "hard": "эшләнел",
+   "pos": "v",
+   "hard_level": 4,
+   "simple": "эшлән",
+   "similarity": 0.928,
+   "gloss": "разработка"
+  },
+  {
+   "hard": "эшләштер",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "эшлән",
+   "similarity": 0.836,
+   "gloss": "разработка"
+  },
+  {
+   "hard": "эшчән",
+   "pos": "n",
+   "hard_level": 5,
+   "simple": "эшлекле",
+   "similarity": 0.879,
+   "gloss": "деловой"
+  },
+  {
+   "hard": "яртысы",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "ярым",
+   "similarity": 0.812,
+   "gloss": "половина"
+  },
+  {
+   "hard": "ярыматау",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "ярымутрау",
+   "similarity": 0.906,
+   "gloss": "полуостров"
+  },
+  {
+   "hard": "яшьлек",
+   "pos": "adj",
+   "hard_level": 3,
+   "simple": "яшь",
+   "similarity": 0.893,
+   "gloss": "молодой"
+  },
+  {
+   "hard": "яшәт",
+   "pos": "v",
+   "hard_level": 5,
+   "simple": "яшә",
+   "similarity": 0.983,
+   "gloss": "жить"
+  },
+  {
+   "hard": "җире",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "җир",
+   "similarity": 0.955,
+   "gloss": "земля"
+  },
+  {
+   "hard": "җирә",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "җир",
+   "similarity": 0.865,
+   "gloss": "земля"
+  },
+  {
+   "hard": "җитәк",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "җитәкчелек",
+   "similarity": 0.926,
+   "gloss": "руководство"
+  },
+  {
+   "hard": "җитәкчелеге",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "җитәкчелек",
+   "similarity": 0.943,
+   "gloss": "руководство"
+  },
+  {
+   "hard": "җәйгелек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "җәй",
+   "similarity": 0.838,
+   "gloss": "лето"
+  },
+  {
+   "hard": "җәйлек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "җәй",
+   "similarity": 0.864,
+   "gloss": "лето"
+  },
+  {
+   "hard": "үзгәрешле",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "үзгәрүчән",
+   "similarity": 0.919,
+   "gloss": "изменчивый"
+  },
+  {
+   "hard": "үзенчәлеклелек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "үзенчәлек",
+   "similarity": 0.916,
+   "gloss": "особенность"
+  },
+  {
+   "hard": "үзәкле",
+   "pos": "adj",
+   "hard_level": 5,
+   "simple": "үзәк",
+   "similarity": 0.896,
+   "gloss": "центральный"
+  },
+  {
+   "hard": "үзәктәге",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "үзәк",
+   "similarity": 0.9,
+   "gloss": "центральный"
+  },
+  {
+   "hard": "үлем-китем",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "үлем",
+   "similarity": 0.843,
+   "gloss": "смерть"
+  },
+  {
+   "hard": "үлемтек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "үлем",
+   "similarity": 0.872,
+   "gloss": "смерть"
+  },
+  {
+   "hard": "үтәт",
+   "pos": "v",
+   "hard_level": 6,
+   "simple": "үтә",
+   "similarity": 0.965,
+   "gloss": "выполнять"
+  },
+  {
+   "hard": "һавалык",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "һава",
+   "similarity": 0.922,
+   "gloss": "воздух"
+  },
+  {
+   "hard": "һиндле",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "һинд",
+   "similarity": 0.893,
+   "gloss": "индийский"
+  },
+  {
+   "hard": "әдәбилек",
+   "pos": "n",
+   "hard_level": 6,
+   "simple": "әдәбият",
+   "similarity": 0.879,
+   "gloss": "литература"
+  },
+  {
+   "hard": "әйбәт",
+   "pos": "adj",
+   "hard_level": 4,
+   "simple": "яхшы",
+   "similarity": 0.969,
+   "gloss": "хороший"
+  },
+  {
+   "hard": "әкренләп",
+   "pos": "adv",
+   "hard_level": 3,
+   "simple": "акрынлап",
+   "similarity": 0.809,
+   "gloss": "постепенно"
+  },
+  {
+   "hard": "өслеге",
+   "pos": "n",
+   "hard_level": 3,
+   "simple": "өслек",
+   "similarity": 0.819,
+   "gloss": "поверхность"
+  }
+ ]
+}

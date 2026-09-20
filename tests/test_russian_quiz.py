@@ -1,5 +1,6 @@
 """Russian presentation must retain private answers and Tatar source grounding."""
 
+import asyncio
 import copy
 import json
 
@@ -127,3 +128,53 @@ def test_bundled_comprehension_questions_are_russian(seeded):
     for question in questions:
         assert question["language"] == "ru" and quiz._russian_text(question["prompt"])
         assert all(quiz._russian_text(option["text"]) for option in json.loads(question["options"]))
+
+
+def test_a_quote_copied_with_a_space_where_the_page_breaks_the_line_is_still_verbatim():
+    source = "Ул авылның, — һич онытмыйм, — һәр ягы урман иде,\nУл болын, яшел үләннәр хәтфәдән юрган иде."
+    assert quiz._source_spans("һәр ягы урман иде, Ул болын, яшел", source)
+    assert quiz._source_spans("урман  иде,   Ул", source)
+    assert not quiz._source_spans("һәр ягы болын иде", source)
+    assert not quiz._source_spans("рман иде", source)  # a word tail is not a quote
+    assert quiz._source_spans("Ул авылның, - һич онытмыйм, - һәр ягы", source)  # a hyphen typed for the dash
+    assert not quiz._source_spans("   ", source)
+
+
+def test_rejection_reasons_name_the_language_and_quote_problems(russian_question):
+    tatar = {**russian_question, "prompt": "Әминә нәрсә алды?"}
+    question, reason = quiz._check_question(tatar, page())
+    assert question is None and "Russian" in reason
+
+    pasted = {**russian_question, "evidence_quote": "Әминә алма алды."}
+    assert "verbatim" in quiz._check_question(pasted, page())[1]
+    assert quiz._check_question(russian_question, page())[1] is None
+
+
+def test_generation_retries_once_and_tells_the_model_why(seeded, monkeypatch):
+    with get_db() as conn:
+        conn.execute("DELETE FROM quiz_questions WHERE doc_id=1 AND page_no=1")
+        text = conn.execute("SELECT raw_text FROM pages WHERE doc_id=1 AND page_no=1").fetchone()[0]
+    sentence = text.split(".")[0].strip() + "."
+    monkeypatch.setattr(quiz, "embedding_vectors", lambda items: [
+        [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.], [1., 0., 0., 0.]])
+    calls = []
+
+    def gist(prompt_text):
+        return json.dumps({"questions": [{
+            "axis": "gist", "prompt": prompt_text, "correct_id": "a", "answer_quote": "", "evidence_quote": sentence,
+            "options": [{"id": key, "text": value} for key, value in zip("abcd", ["Про книгу", "Про море", "Про город", "Про сон"])],
+            "explanation": "Отрывок рассказывает о книге."}]}, ensure_ascii=False)
+
+    class Provider:
+        offline = False
+        async def complete(self, system, user, **kwargs):
+            calls.append(system)
+            return gist("Бу өзек нәрсә турында?" if len(calls) == 1 else "О чём этот отрывок?")
+    monkeypatch.setattr(quiz, "get_provider", lambda: Provider())
+
+    questions = asyncio.run(quiz.ensure_questions(1, 1))
+
+    assert len(calls) == 2 and "The previous attempt was rejected" in calls[1] and "The previous attempt" not in calls[0]
+    assert "must be in Russian" in calls[1]
+    stored = [q for q in questions if q["axis"] == "gist"]
+    assert len(stored) == 1 and stored[0]["generated_by"] == "llm" and stored[0]["prompt"] == "О чём этот отрывок?"

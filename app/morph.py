@@ -105,6 +105,27 @@ def _process_env() -> dict[str, str]:
     return environment
 
 
+def generate(lemma: str, pos: str, tags: list[str]) -> str | None:
+    """Inflect a lemma with Apertium's generator: җырла + <tv><prc_impf> → җырлый. None when it is unsure."""
+    executable, analyser = _executable(), _binary()
+    if not executable or analyser is None:
+        return None
+    generator = analyser.with_name("tat.autogen.bin")
+    if not generator.is_file():
+        return None
+    unit = f"^{lemma}<{pos}>{''.join(tags)}$"
+    try:
+        result = subprocess.run([executable, "-g", str(generator)], input=unit + "\n", capture_output=True,
+                                text=True, encoding="utf-8", env=_process_env(), timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    form = result.stdout.strip()
+    # '#' and '*' mark a form the generator could not build; anything but one word is not a safe swap.
+    if result.returncode or not form or form[0] in "#*@" or not WORD_RE.fullmatch(form):
+        return None
+    return form
+
+
 def _fixtures() -> dict:
     if not FIXTURES_PATH.is_file():
         return {}

@@ -2,7 +2,16 @@
 import time
 
 LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
-AUDIENCES = {"children": "Для детей", "adults": "Для взрослых", "seniors": "Для старшего возраста"}
+GENRES = {
+    "story": "Рассказы",
+    "fairy_tale": "Сказки и легенды",
+    "poetry": "Стихи",
+    "nature": "Природа и наука",
+    "history": "История и культура",
+    "everyday": "Повседневная жизнь",
+    "textbook": "Учебные тексты",
+}
+DEFAULT_GENRE = "story"
 
 
 def ensure_account_schema(conn):
@@ -12,6 +21,7 @@ def ensure_account_schema(conn):
         ("audience", "TEXT NOT NULL DEFAULT 'adults'"),
         ("placement_completed", "INTEGER NOT NULL DEFAULT 0"),
         ("birth_year", "INTEGER"),
+        ("genres", "TEXT NOT NULL DEFAULT ''"),
     ):
         if name not in columns:
             conn.execute(f"ALTER TABLE users ADD COLUMN {name} {definition}")
@@ -31,10 +41,24 @@ def parse_level(value):
     return LEVELS.index(value) + 1
 
 
-def parse_audience(value):
-    if value not in AUDIENCES:
-        raise ValueError("Выберите читательскую группу.")
+def parse_genre(value):
+    if value not in GENRES:
+        raise ValueError("Выберите жанр из списка.")
     return value
+
+
+def parse_genres(values):
+    """Validated, deduplicated, in the order the reader ticked them."""
+    genres = []
+    for value in values:
+        genre = parse_genre(value)
+        if genre not in genres:
+            genres.append(genre)
+    return genres
+
+
+def split_genres(stored) -> list[str]:
+    return [genre for genre in str(stored or "").split(",") if genre]
 
 
 def parse_birth_year(value):

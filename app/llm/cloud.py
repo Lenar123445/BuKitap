@@ -63,7 +63,7 @@ def _strict_schema(schema: dict) -> dict:
 
 class CloudProvider:
     def __init__(self, base_url: str, model: str, token: str, timeout: float = 60, *,
-                 auth_scheme: str = "Bearer", transport=None):
+                 auth_scheme: str = "Bearer", trust_env: bool = False, transport=None):
         self.base_url = base_url.rstrip("/")
         parsed = urlsplit(self.base_url)
         if parsed.scheme != "https" or not parsed.hostname:
@@ -79,9 +79,10 @@ class CloudProvider:
         self._schema_level = SCHEMA_STRICT
         self._reasoning_off = True
         self._slot = asyncio.Semaphore(2)
-        # trust_env stays off, like the local providers: a proxy must not silently carry reader text.
+        # Off by default, like the local providers: a proxy must not silently carry reader text.
+        # AI_TRUST_PROXY opts in explicitly where the service geo-blocks the direct address.
         self.client = httpx.AsyncClient(
-            base_url=self.base_url, timeout=httpx.Timeout(timeout, connect=5), trust_env=False,
+            base_url=self.base_url, timeout=httpx.Timeout(timeout, connect=5), trust_env=trust_env,
             transport=transport, headers={"Authorization": f"{self.auth_scheme} {token}"},
             limits=httpx.Limits(max_connections=4, max_keepalive_connections=2))
 

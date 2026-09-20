@@ -20,6 +20,7 @@ URL = f"https://raw.githubusercontent.com/apertium/apertium-tat-rus/{REVISION}/"
 SEEDS = ROOT / "data/seeds"
 PACK = SEEDS / "apertium-tat-rus.json"
 SOURCE = f"apertium-tat-rus@{REVISION}"
+TRANSLATION_SOURCE = "apertium-tat-rus"
 # These describe an inflected/restricted reading, not a general lemma translation.
 INFLECTED = {"gen", "dat", "acc", "loc", "abl", "ins", "prp", "advl", "attr", "comp", "ord",
              "imp", "pres", "past", "fut", "ger", "pass", "neg", "inf", "subst"}
@@ -92,11 +93,12 @@ def import_pack():
     now = int(time.time())
     with get_db() as db:
         before = db.execute("SELECT count(*), count(translation_ru) FROM lexicon").fetchone()
-        db.executemany("""INSERT INTO lexicon(lemma,pos,translation_ru,source,updated_at)
-            VALUES(?,?,?,?,?) ON CONFLICT(lemma,pos) DO UPDATE SET
-            translation_ru=excluded.translation_ru, source=excluded.source, updated_at=excluded.updated_at
+        db.executemany("""INSERT INTO lexicon(lemma,pos,translation_ru,source,translation_source,updated_at)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(lemma,pos) DO UPDATE SET
+            translation_ru=excluded.translation_ru, source=excluded.source,
+            translation_source=excluded.translation_source, updated_at=excluded.updated_at
             WHERE lexicon.translation_ru IS NULL OR trim(lexicon.translation_ru)=''""",
-            [(row["lemma"], row["pos"], row["translation_ru"], SOURCE, now) for row in rows])
+            [(row["lemma"], row["pos"], row["translation_ru"], SOURCE, TRANSLATION_SOURCE, now) for row in rows])
         after = db.execute("SELECT count(*), count(translation_ru) FROM lexicon").fetchone()
     print(f"Lexicon: {before[0]} → {after[0]}; with translation: {before[1]} → {after[1]}")
     print("Existing translations and levels preserved. New entries get level 6 until corpus ranking.")

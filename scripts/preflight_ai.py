@@ -36,7 +36,8 @@ def probe_endpoint() -> tuple[str, str]:
 
     try:
         provider = CloudProvider(settings.ai_base_url, settings.ai_model, settings.ai_api_token,
-                                 settings.ai_timeout, auth_scheme=settings.ai_auth_scheme)
+                                 settings.ai_timeout, auth_scheme=settings.ai_auth_scheme,
+                                 trust_env=settings.ai_trust_proxy)
     except ValueError as exc:
         return "rejected", str(exc)
 

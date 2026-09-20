@@ -223,18 +223,31 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     return True, None, "Смысл и факты сохранены, сложность снижена."
 
 
+TATAR_TO_RUSSIAN = str.maketrans("әөүҗңһ", "аоужнх")
+
+
+def _informative(token: dict[str, Any]) -> bool:
+    """A gloss that repeats the word explains nothing: a name parsed as a noun (Булат → булат), a machine
+    translation that gave up («әз → н») or one that merely transliterated the word (Биниһая → бинихая)."""
+    translation = str(token.get("translation_ru") or "").strip().casefold()
+    if len(translation) < 2:
+        return False
+    lemma = str(token.get("lemma") or "").casefold()
+    return translation not in {lemma, token["surface"].casefold(), lemma.translate(TATAR_TO_RUSSIAN)}
+
+
 def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dict], list[dict]]:
     tokens = _tokens(analysis)
     glosses = [
         {key: t.get(key) for key in ("surface", "start", "end", "lemma", "level", "translation_ru")}
         for t in tokens
-        if t.get("translation_ru") and float(t.get("level") or 6) > controls["lexical_threshold"]
+        if _informative(t) and float(t.get("level") or 6) > controls["lexical_threshold"]
     ]
     # Even an elementary page can have useful glosses when the reader explicitly asks.
     if not glosses:
         glosses = [
             {key: t.get(key) for key in ("surface", "start", "end", "lemma", "level", "translation_ru")}
-            for t in tokens if t.get("translation_ru") and float(t.get("level") or 6) > controls["level"]
+            for t in tokens if _informative(t) and float(t.get("level") or 6) > controls["level"]
         ]
     amount = math.ceil(len(tokens) * controls["morph_hint_fraction"])
     eligible = [t for t in tokens if t.get("tags") and not t.get("unknown")]
@@ -383,7 +396,8 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                 if selection:
                     candidate = _selection_output(candidate.strip(),text,context,context_start)
                 if not candidate.strip():
-                    result.update(reason_code="empty_output",message="Модель вернула пустой ответ. Показан исходный фрагмент.")
+                    result["message"] = ("Модель не подключена — показан оригинал с подсказками." if provider.offline
+                                         else "Модель не предложила упрощение — показан оригинал с подсказками.")
                     break
                 valid, stage = await assess(candidate,effective_provider())
                 if valid:
@@ -471,7 +485,8 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
               "glosses": glosses if all_valid else original_glosses,
               "morph_hints": morph_hints if all_valid else original_hints, "knobs": controls,
               "message": ("Текст упрощён с сохранением смысла." if all_valid else
-                          "Показан оригинал с подсказками: упрощение не прошло проверку."), "cached": False}
+                          next((r.get("message") for r in results if not r["validated"] and r.get("message")),
+                               "Показан оригинал с подсказками: упрощение не прошло проверку.")), "cached": False}
     if timed_out:
         result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
     with get_db() as conn:

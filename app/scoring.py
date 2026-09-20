@@ -29,7 +29,9 @@ def knobs(state: dict[str, Any], comment: str = "") -> dict[str, Any]:
     return {
         **weights,
         "level": level,
-        "lexical_threshold": level + round(2 * (1 - weights["w_lex"])),
+        # Below B1 the axis weight may not lift the bar above A2: an A1 reader who keeps every
+        # B1 word never sees a simplification, which is exactly what the level is for.
+        "lexical_threshold": min(level + round(2 * (1 - weights["w_lex"])), 2.0) if level < 3 else level + round(2 * (1 - weights["w_lex"])),
         "max_sentence_words": 18 - round(8 * weights["w_syn"]),
         "morph_hint_fraction": 0.25 * weights["w_morph"],
         "mode": "targeted" if comment.strip() else "auto",

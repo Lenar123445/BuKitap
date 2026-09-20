@@ -130,6 +130,7 @@
       p.append(document.createTextNode(cpSlice(paragraph.text, cursor)));
       textRoot.append(p);
     }
+    renderGlosses();
     $('page-number').textContent = pageNo;
     $('page-count').textContent = pageCount;
     $('sidebar-page').textContent = pageNo;
@@ -142,6 +143,7 @@
     $('page-jump').max = pageCount;
     updateScores(data.state);
     clearAdaptation();
+    showingAdapted = false;
     if (adaptationRequested && data.adaptation) renderAdaptation(data.adaptation);
   }
   function clearAdaptation() {
@@ -154,10 +156,47 @@
     $('reading-state').textContent = 'Оригинальный текст';
     showNotice('');
   }
-  function glossNodes(glosses = [], morphHints = []) {
+  // Mirrors the server's _informative(): a gloss that repeats the word explains nothing.
+  function informative(token) {
+    const translation = String(token.translation_ru || '').trim().toLowerCase();
+    if (translation.length < 2) return false;
+    const lemma = String(token.lemma || '').toLowerCase();
+    const transliterated = lemma.replace(/[әөүҗңһ]/g, ch => ({ 'ә': 'а', 'ө': 'о', 'ү': 'у', 'җ': 'ж', 'ң': 'н', 'һ': 'х' })[ch]);
+    return ![lemma, String(token.surface || '').toLowerCase(), transliterated].includes(translation);
+  }
+  function hardWords() {
+    const tokens = paragraphs().flatMap(paragraph => paragraph.tokens || []).filter(informative);
+    const above = threshold => tokens.filter(token => (Number(token.level) || 6) > threshold);
+    const knobs = data.knobs || {};
+    const glosses = above(Number(knobs.lexical_threshold ?? 3));
+    return glosses.length ? glosses : above(Number(knobs.level ?? 2));
+  }
+  function within(p) {
+    const start = Number(p.dataset.start);
+    const end = Number(p.dataset.end);
+    return item => Number(item.start) >= start && Number(item.start) < end;
+  }
+  function shownGlosses(p) {
+    const block = p.nextElementSibling?.matches('.paragraph-glosses') ? p.nextElementSibling : null;
+    const keys = new Set();
+    block?.querySelectorAll('.gloss-item').forEach(item => keys.add(`${item.firstElementChild.textContent}:${item.lastElementChild.textContent}`));
+    return { block, keys };
+  }
+  function renderGlosses() {
+    const glosses = hardWords();
+    for (const p of textRoot.querySelectorAll('p[data-paragraph]')) {
+      const content = glossNodes(glosses.filter(within(p)));
+      if (!content.childNodes.length) continue;
+      const block = create('aside', 'paragraph-glosses');
+      block.lang = 'ru';
+      block.setAttribute('aria-label', 'Переводы сложных слов');
+      block.append(content);
+      p.after(block);
+    }
+  }
+  function glossNodes(glosses = [], morphHints = [], seen = new Set()) {
     const fragment = document.createDocumentFragment();
     const list = create('div', 'gloss-list');
-    const seen = new Set();
     for (const gloss of glosses) {
       const surface = gloss.surface || gloss.lemma || gloss.word;
       const translation = gloss.translation_ru || gloss.translation || gloss.meaning;
@@ -178,50 +217,85 @@
         if (explanations.length) item.title = explanations.join(' ');
         hints.append(item);
       }
-      fragment.append(hints);
+      // Grammar is the noisiest hint: one click away instead of a grey block under every paragraph.
+      const details = create('details', 'morph-hints-toggle');
+      details.append(create('summary', '', `Грамматика · ${morphHints.length}`), hints);
+      fragment.append(details);
     }
     return fragment;
+  }
+  let showingAdapted = false;
+  function adaptationBar(adaptedShown) {
+    const panel = $('adaptation-panel');
+    const button = create('button', 'btn btn-outline small-btn', adaptedShown ? 'Показать оригинал' : 'Показать упрощённый вариант');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      if (adaptedShown) { showingAdapted = false; adaptationRequested = false; renderPage(); adaptationBar(false); }
+      else renderAdaptation(data.adaptation);
+    });
+    panel.replaceChildren(create('span', 'eyebrow', adaptedShown ? 'Упрощённый текст' : 'Оригинальный текст'),
+      create('small', '', adaptedShown ? 'На экране один текст — упрощённый. Перевод и разбор по нажатию на слово работают в оригинале.'
+        : 'Упрощённый вариант сохранён — его можно вернуть.'), button);
+    panel.hidden = false;
+  }
+  function renderAdaptedText(adapted) {
+    // One text on the screen: the simplified paragraphs replace the original ones instead of duplicating them.
+    showingAdapted = true;
+    textRoot.replaceChildren();
+    const seen = new Set();
+    for (const match of adapted.text.matchAll(/[^\n]+(?:\n(?!\n)[^\n]+)*/g)) {
+      const p = create('p', 'adapted-paragraph', match[0]);
+      p.lang = 'tt';
+      textRoot.append(p);
+      const start = match.index;
+      const end = start + match[0].length;
+      const inside = item => Number(item.start) >= start && Number(item.start) < end;
+      const content = glossNodes((adapted.glosses || []).filter(inside), (adapted.morph_hints || []).filter(inside), seen);
+      if (!content.childNodes.length) continue;
+      const notes = create('aside', 'paragraph-hints');
+      notes.lang = 'ru';
+      notes.setAttribute('aria-label', 'Подсказки к абзацу');
+      notes.append(content);
+      p.after(notes);
+    }
   }
   function renderAdaptation(result) {
     clearAdaptation();
     const adapted = result.adaptation || result;
     if (adapted.text && adapted.text !== adapted.original && adapted.validated) {
-      const panel = $('adaptation-panel');
-      panel.append(create('span', 'eyebrow', 'Читаем с подсказками'));
-      renderAdaptedVariants(adapted, panel);
-      panel.append(create('small', '', 'Исходный текст ниже: можно выделить слово и посмотреть перевод или разбор.'));
-      if (adapted.variants?.length) panel.append(create('p', 'drawer-caption', adapted.message));
-      panel.lang = 'tt';
-      panel.hidden = false;
-      const glosses = glossNodes(adapted.glosses, adapted.morph_hints);
-      if (glosses.childNodes.length) panel.append(glosses);
+      renderAdaptedText(adapted);
+      adaptationBar(true);
     } else {
       const glosses = adapted.glosses || [];
       const morphHints = adapted.morph_hints || [];
-      let shown = false;
+      const placed = new Set();
       for (const p of textRoot.querySelectorAll('p[data-paragraph]')) {
-        const start = Number(p.dataset.start);
-        const end = Number(p.dataset.end);
-        const relevantGlosses = glosses.filter(gloss => Number(gloss.start) >= start && Number(gloss.start) < end);
-        const relevantMorph = morphHints.filter(hint => Number(hint.start) >= start && Number(hint.start) < end);
-        const content = glossNodes(relevantGlosses, relevantMorph);
-        if (content.childNodes.length) {
-          const notes = create('aside', 'paragraph-hints');
-          notes.lang = 'ru';
-          notes.setAttribute('aria-label', 'Подсказки к абзацу');
-          notes.append(content);
-          p.after(notes);
-          shown = true;
-        }
+        const inside = within(p);
+        const relevantGlosses = glosses.filter(inside);
+        const relevantMorph = morphHints.filter(inside);
+        [...relevantGlosses, ...relevantMorph].forEach(item => placed.add(item));
+        // Load-time translations stay where they are; the adaptation adds only what is new.
+        const { block, keys } = shownGlosses(p);
+        const content = glossNodes(relevantGlosses, relevantMorph, keys);
+        if (!content.childNodes.length) continue;
+        const notes = create('aside', 'paragraph-hints');
+        notes.lang = 'ru';
+        notes.setAttribute('aria-label', 'Подсказки к абзацу');
+        notes.append(content);
+        (block || p).after(notes);
       }
-      if (!shown && (glosses.length || morphHints.length)) {
-        $('page-glosses').append(create('h3', '', 'Слова и формы рядом'), glossNodes(glosses, morphHints));
+      const leftoverGlosses = glosses.filter(gloss => !placed.has(gloss));
+      const leftoverMorph = morphHints.filter(hint => !placed.has(hint));
+      if (leftoverGlosses.length || leftoverMorph.length) {
+        $('page-glosses').append(create('h3', '', 'Слова и формы рядом'), glossNodes(leftoverGlosses, leftoverMorph));
         $('page-glosses').hidden = false;
       }
     }
     $('reading-state').textContent = adapted.validated ? 'Адаптированный текст' : 'Оригинал с подсказками';
+    // The server knows why there is no rewrite (model off, a gate, a timeout); say that, not a platitude.
     showNotice(adapted.request_mode === 'targeted' ? 'Подсказки учитывают ваш комментарий.' :
-      adapted.validated ? 'Более простой вариант помогает разобраться в исходном тексте.' : 'Словарные и грамматические подсказки — рядом с текстом.');
+      adapted.validated ? 'Более простой вариант помогает разобраться в исходном тексте.'
+        : (adapted.message || 'Переводы уже под абзацами; грамматика раскрывается по кнопке «Грамматика».'));
     if (adapted.knobs) data.knobs = adapted.knobs;
   }
   async function adaptPage() {
@@ -303,6 +377,7 @@
     if (keyboard) menu.querySelector('button').focus({ preventScroll: true });
   }
   function captureSelection() {
+    if (showingAdapted) return;
     // While the button is held the selection is still moving: placing the menu now makes it jump
     // around and vanish as the pointer leaves the text. It is placed once, on release.
     if (pointerHeld) return;

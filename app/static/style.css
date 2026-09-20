@@ -3045,7 +3045,8 @@ p {
     }
 }
 
-.paragraph-hints {
+.paragraph-hints,
+.paragraph-glosses {
     font-family: var(--sans);
     font-size: 12px;
     line-height: 1.6;
@@ -3056,7 +3057,8 @@ p {
     color: var(--muted)
 }
 
-.paragraph-hints .gloss-list {
+.paragraph-hints .gloss-list,
+.paragraph-glosses .gloss-list {
     margin-top: 0;
     gap: 8px 18px
 }
@@ -3065,13 +3067,27 @@ p {
     margin-top: 11px
 }
 
-.paragraph-hints .gloss-item {
+.paragraph-hints .gloss-item,
+.paragraph-glosses .gloss-item {
     font-size: 10px;
     padding-bottom: 4px
 }
 
-.paragraph-hints .gloss-item strong {
+.paragraph-hints .gloss-item strong,
+.paragraph-glosses .gloss-item strong {
     font-size: 15px
+}
+
+/* Adaptation hints continue the translations block of the same paragraph. */
+.paragraph-glosses+.paragraph-hints {
+    margin-top: -28px
+}
+
+.reader-footnote {
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--muted);
+    margin: 6px 0 20px
 }
 
 .paragraph-hints .morph-hints .gloss-item strong {
@@ -3104,24 +3120,24 @@ p {
     flex-shrink: 0
 }
 
-.audience-filter {
+.genre-filter {
     flex-shrink: 0;
     max-width: 100%
 }
 
-.audience-filter label {
+.genre-filter label {
     display: block;
     color: var(--muted);
     font-size: 11px;
     margin-bottom: 8px
 }
 
-.audience-filter>div {
+.genre-filter>div {
     display: flex;
     gap: 8px
 }
 
-.audience-filter select {
+.genre-filter select {
     min-width: 0;
     width: 215px;
     padding: 9px 12px;
@@ -3130,7 +3146,6 @@ p {
     background-color: var(--surface)
 }
 
-.audience-note,
 .shelf-count {
     font-size: 12px;
     color: var(--muted)
@@ -3314,3 +3329,27 @@ p {
     text-decoration: underline dotted;
     text-underline-offset: 3px;
 }
+
+/* Grammar hints are folded by default; the summary shows how many there are. */
+.morph-hints-toggle {
+    margin-top: 6px;
+}
+
+.morph-hints-toggle > summary {
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--muted);
+    list-style: none;
+}
+
+.morph-hints-toggle > summary::before {
+    content: "\25B8  ";
+}
+
+.morph-hints-toggle[open] > summary::before {
+    content: "\25BE  ";
+}
+
+/* Poems and scans keep their line breaks; paragraphs are still split on blank lines. */
+.reading-text p, .adaptation-panel p { white-space: pre-line; }
+.adaptation-panel .btn { margin-top: .5rem; }

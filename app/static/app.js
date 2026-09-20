@@ -258,6 +258,7 @@
     if (files.length && content) return showError('upload-error', new Error('Добавьте файлы или вставленный текст — по отдельности.'));
     const payload = new FormData();
     payload.append('title', form.elements.title.value.trim());
+    payload.append('genre', form.elements.genre.value);
     payload.append('ocr_provider', form.elements.ocr_provider.value);
     if (content) payload.append('text', content);
     for (const file of files) payload.append('files', file);
