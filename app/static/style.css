@@ -4,57 +4,60 @@
        только на эти переменные. */
 
     /* Исходные цвета бренда:
-       Rosy Copper #c05746 · Muted Olive #adc698 · Tea Green #d0e3c4
-       Mint Cream #f4f8f1 · Blackberry Cream #503047 */
+       Charcoal Blue #2f3e46 · Deep Teal #52796f · Muted Teal #84a98c
+       Фон белый: в палитре светлого цвета нет. Светлые заливки —
+       осветлённый Muted Teal. */
 
     /* Три роли цвета:
-       --primary (ягодный) — каркас и главные действия: кнопки, шапка,
-           заголовки, фокус, активные состояния;
-       --accent (медный)   — только текст истории: подчёркивания слов,
-           ссылки, декор иллюстраций;
-       --ok / --ok-fill (зелёные) — подсказки и прогресс. */
+       --primary (угольный) — текст, кнопки, меню выделения слова;
+       --accent (тёмный тил) — слова в тексте, ссылки, активные состояния,
+           фокус;
+       --ok / --ok-fill (светлый тил) — подсказки и прогресс. */
 
-    /* Фон и поверхности */
-    --bg: #fff;
+    /* Фон и поверхности. Фон страницы чуть темнее белого */
+    --bg: #f7f9f8;
     --surface: #fff;
-    --surface-soft: #fcfdfb;
-    --surface-muted: #f4f8f1;
-    --surface-tint: #edf4e7;
-    --track: #eff3ec;
+    --surface-soft: #fbfdfc;
+    --surface-muted: #f2f6f3;
+    --surface-tint: #eaf0eb;
+    --track: #e8eeea;
 
     /* Текст */
-    --text: #3a2434;
+    --text: #2f3e46;
     --heading: var(--primary);
-    --text-soft: #6e5a67;
-    --muted: #6f5e69;
-    --text-faint: #8a7a84;
+    --text-soft: #4f5b60;
+    --muted: #5f6b70;
+    --text-faint: #7b858b;
     --on-accent: #fff;
 
     /* Линии и рамки */
-    --line: #eae5e9;
-    --line-strong: #ddd6dc;
-    --control: #d3c9d0;
-    --control-strong: #b5a8b1;
+    --line: #e4e9e6;
+    --line-strong: #d5dcd8;
+    --control: #c3cdc7;
+    --control-strong: #a7b3ac;
 
-    /* Ягодный: каркас и главные действия */
-    --primary: #503047;
-    --primary-dark: #3f2438;
+    /* Угольный: текст и главные действия */
+    --primary: #2f3e46;
+    --primary-dark: #222e34;
 
-    /* Медный: слова в тексте и декор. Rosy Copper чуть затемнён
-       (#c05746 → #b65040): у исходного контраст с белым 4.47,
-       для текста нужно ≥ 4.5 */
-    --accent: #b65040;
-    --accent-dark: #9c4335;
-    --accent-light: #f0a597;
+    /* Тёмный тил: слова в тексте, ссылки, акценты */
+    --accent: #52796f;
+    --accent-dark: #3f6055;
+    --accent-light: #a9c7bb;
 
-    /* Состояния */
-    --ok: #567244;
-    --ok-fill: #adc698;
-    --ok-dark: #4f6b3e;
-    --ok-soft: #edf4e7;
-    --ok-line: #d0e3c4;
+    /* Cozy Copper — только детали: цветочки, номера, стрелки,
+       штрихи в иллюстрациях. В тексте и кнопках не используется */
+    --detail: #c05746;
+
+    /* Состояния. Красного в палитре нет, для ошибок и удаления
+       оставлен отдельный приглушённый красный */
+    --ok: #52796f;
+    --ok-fill: #84a98c;
+    --ok-dark: #3f6055;
+    --ok-soft: #eaf0eb;
+    --ok-line: #cbdbd0;
     --error: #a33a3a;
-    --error-line: #d27b6e;
+    --error-line: #c9736b;
     --danger: #9b2f2f;
 
     /* Подчёркивание слов по сложности */
@@ -65,29 +68,29 @@
     --word-unknown: color-mix(in srgb, var(--control-strong) 70%, transparent);
 
     /* Иллюстрации: обложки книг и декор главной */
-    --cover-1-bg: #e4efdc;
-    --cover-1-ink: #4f6b3e;
-    --cover-2-bg: #f6e4df;
-    --cover-2-ink: #a2463a;
-    --cover-3-bg: #eee6ec;
-    --cover-3-ink: #503047;
-    --art-green-1: #adc698;
-    --art-green-2: #7e9c68;
-    --art-green-3: #4f6b3e;
-    --art-green-4: #95b37f;
-    --art-copper-1: #d98b7c;
-    --art-copper-2: #f6e4df;
-    --art-copper-3: #a2463a;
-    --art-copper-4: #c05746;
-    --art-copper-5: #d49a8e;
-    --art-berry-1: #a88a9d;
-    --art-berry-2: #f3eef1;
-    --art-berry-3: #6b4a61;
-    --art-berry-4: #b39aab;
-    --paper-back: #edf4e7;
-    --paper-back-line: #d0e3c4;
+    --cover-1-bg: #e3ede6;
+    --cover-1-ink: #3f6055;
+    --cover-2-bg: #e0e9e7;
+    --cover-2-ink: #2f3e46;
+    --cover-3-bg: #e8ecee;
+    --cover-3-ink: #46585f;
+    --art-green-1: #84a98c;
+    --art-green-2: #6a9079;
+    --art-green-3: #3f6055;
+    --art-green-4: #9dbba4;
+    --art-copper-1: #6f938a;
+    --art-copper-2: #e3ecea;
+    --art-copper-3: #3f6055;
+    --art-copper-4: #52796f;
+    --art-copper-5: #87a9a1;
+    --art-berry-1: #7d8b91;
+    --art-berry-2: #e8ecee;
+    --art-berry-3: #46585f;
+    --art-berry-4: #93a1a6;
+    --paper-back: #eaf0eb;
+    --paper-back-line: #cbdbd0;
     --paper-front: #fff;
-    --decor: #d0e3c4;
+    --decor: #e8bcb2;
 
     --serif: Georgia, 'Times New Roman', serif;
     --sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif
@@ -418,7 +421,7 @@ p {
 .accent-dash {
     width: 24px;
     height: 1px;
-    background: var(--accent)
+    background: var(--detail)
 }
 
 .hero-copy h1 {
@@ -453,7 +456,7 @@ p {
 
 .tiny-star {
     font-size: 16px;
-    color: var(--accent);
+    color: var(--detail);
     vertical-align: middle;
     margin-right: 6px
 }
@@ -517,12 +520,12 @@ p {
 }
 
 .paper-front p i {
-    color: var(--accent)
+    color: var(--detail)
 }
 
 .paper-rule {
     width: 32px;
-    background: var(--accent);
+    background: var(--detail);
     height: 1px;
     margin-bottom: 10px
 }
@@ -541,7 +544,7 @@ p {
     border-top: 1px solid var(--line);
     margin-top: 19px;
     padding-top: 11px;
-    color: var(--accent)
+    color: var(--detail)
 }
 
 .paper-number span {
@@ -556,7 +559,7 @@ p {
     top: 7px;
     font-size: 106px;
     line-height: 1;
-    color: var(--accent);
+    color: var(--detail);
     transform: rotate(10deg)
 }
 
@@ -605,7 +608,7 @@ p {
     font-family: var(--serif);
     font-style: italic;
     font-size: 24px;
-    color: var(--accent)
+    color: var(--detail)
 }
 
 .how-strip p {
@@ -703,7 +706,8 @@ p {
 
 .cover-index>span {
     font-size: 20px;
-    line-height: 1
+    line-height: 1;
+    color: var(--detail)
 }
 
 .cover-art {
@@ -871,7 +875,7 @@ p {
 
 .book-details .read-link>span {
     font-size: 18px;
-    color: var(--accent)
+    color: var(--detail)
 }
 
 .upload-banner {
@@ -944,7 +948,7 @@ p {
     max-width: 510px;
     max-height: calc(100dvh - 48px);
     overflow-y: auto;
-    background: var(--bg);
+    background: var(--surface);
     color: var(--text)
 }
 
@@ -1180,7 +1184,7 @@ p {
 .own-book-icon,
 .history-book {
     font-size: 29px;
-    color: var(--accent)
+    color: var(--detail)
 }
 
 .own-book-arrow,
@@ -1387,7 +1391,7 @@ p {
 }
 
 .empty-state>span {
-    color: var(--accent);
+    color: var(--detail);
     font-size: 40px
 }
 
@@ -1424,7 +1428,7 @@ p {
 .error-flower {
     display: block;
     font-size: 90px;
-    color: var(--accent);
+    color: var(--detail);
     line-height: 1.4
 }
 
@@ -1479,7 +1483,7 @@ p {
 .reading-progress>span {
     display: block;
     height: 100%;
-    background: var(--primary);
+    background: var(--ok-fill);
     transition: width .3s
 }
 
@@ -1542,7 +1546,7 @@ p {
 }
 
 .sidebar-tip>span {
-    color: var(--accent);
+    color: var(--detail);
     font-size: 26px
 }
 
@@ -1871,7 +1875,7 @@ p {
 .loading-dot {
     width: 8px;
     height: 8px;
-    background: var(--accent);
+    background: var(--detail);
     border-radius: 50%;
     animation: pulse 1s infinite
 }
@@ -3249,7 +3253,7 @@ p {
     padding: 7px 4px;
     border: 1px solid var(--line);
     border-radius: 4px;
-    background: var(--surface);
+    background: var(--surface-soft);
     color: var(--text);
     text-align: center
 }
