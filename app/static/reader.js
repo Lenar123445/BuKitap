@@ -107,6 +107,7 @@
   }
   function renderPage() {
     normalizeParagraphs();
+    textRoot.classList.remove('is-comparing');
     activeSelection = null;
     hideMenu();
     closeDrawer();
@@ -231,29 +232,45 @@
     return fragment;
   }
   let showingAdapted = false;
-  function adaptationBar(adaptedShown) {
+  let textView = 'adapted';
+  const VIEW_OPTIONS = [['adapted', 'Упрощённый'], ['side', 'Рядом'], ['original', 'Оригинал']];
+  const VIEW_TITLES = { adapted: 'Упрощённый текст', side: 'Оригинал и упрощённый рядом', original: 'Оригинальный текст' };
+  const VIEW_HINTS = {
+    adapted: 'На экране один текст — упрощённый. Нажмите на слово, чтобы увидеть перевод и разбор.',
+    side: 'Слева оригинал, справа упрощённый вариант. Выделены слова, которые изменились.',
+    original: 'Упрощённый вариант сохранён — его можно вернуть.'
+  };
+  function adaptationBar(mode) {
     const panel = $('adaptation-panel');
-    const button = create('button', 'btn btn-outline small-btn', adaptedShown ? 'Показать оригинал' : 'Показать упрощённый вариант');
-    button.type = 'button';
-    button.addEventListener('click', () => {
-      if (adaptedShown) showOriginal();
-      else renderAdaptation(data.adaptation);
-    });
-    panel.replaceChildren(create('span', 'eyebrow', adaptedShown ? 'Упрощённый текст' : 'Оригинальный текст'),
-      create('small', '', adaptedShown ? 'На экране один текст — упрощённый. Нажмите на слово, чтобы увидеть перевод и разбор.'
-        : 'Упрощённый вариант сохранён — его можно вернуть.'), button);
+    const group = create('div', 'view-switch');
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Вид текста');
+    for (const [value, label] of VIEW_OPTIONS) {
+      const button = create('button', `view-switch-option${value === mode ? ' is-active' : ''}`, label);
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(value === mode));
+      button.addEventListener('click', () => selectView(value));
+      group.append(button);
+    }
+    panel.replaceChildren(create('span', 'eyebrow', VIEW_TITLES[mode]), group, create('small', '', VIEW_HINTS[mode]));
     panel.hidden = false;
+  }
+  function selectView(mode) {
+    if (mode === 'original') { showOriginal(); return; }
+    textView = mode;
+    renderAdaptation(data.adaptation);
   }
   function showOriginal() {
     adaptationController?.abort();
     showingAdapted = false;
     adaptationRequested = false;
+    textView = 'original';
     renderPage();
-    if ((data.adaptation?.adaptation || data.adaptation)?.validated) adaptationBar(false);
+    if ((data.adaptation?.adaptation || data.adaptation)?.validated) adaptationBar('original');
   }
-  function adaptedWords(target, text) {
+  function adaptedWords(target, text, startOffset) {
     // Same affordance as renderPage(): each word is a focusable, button-like span.
-    let offset = Number(target.dataset.start);
+    let offset = startOffset ?? Number(target.dataset.start);
     for (const part of text.split(/(\p{L}[\p{L}\p{M}\u2019'-]*)/gu)) {
       if (!part) continue;
       const end = offset + cpLength(part);
@@ -267,48 +284,164 @@
       target.append(word);
       offset = end;
     }
+    return offset;
+  }
+  // Paragraphs in the order the server produced them; offsets are code points into `source`.
+  function textBlocks(source) {
+    const text = String(source || '');
+    const blocks = [];
+    let utf16Cursor = 0;
+    let offset = 0;
+    for (const match of text.matchAll(/\S[\s\S]*?(?=\r?\n[ \t]*\r?\n|$)/g)) {
+      offset += cpLength(text.slice(utf16Cursor, match.index));
+      const body = match[0].trimEnd();
+      blocks.push({ text: body, start: offset, end: offset + cpLength(body) });
+      offset += cpLength(match[0]);
+      utf16Cursor = match.index + match[0].length;
+    }
+    return blocks;
+  }
+  function hintsFor(adapted, block, seen) {
+    const inside = item => Number(item.start) >= block.start && Number(item.start) < block.end;
+    const content = glossNodes((adapted.glosses || []).filter(inside), (adapted.morph_hints || []).filter(inside), seen);
+    if (!content.childNodes.length) return null;
+    const notes = create('aside', 'paragraph-hints');
+    notes.lang = 'ru';
+    notes.setAttribute('aria-label', 'Подсказки к абзацу');
+    notes.append(content);
+    return notes;
   }
   function renderAdaptedText(adapted) {
     // One text on the screen: the simplified paragraphs replace the original ones instead of duplicating them.
     showingAdapted = true;
+    textRoot.classList.remove('is-comparing');
     textRoot.replaceChildren();
     const seen = new Set();
-    let block = 0;
-    let utf16Cursor = 0;
-    let offset = 0;
-    for (const match of adapted.text.matchAll(/\S[\s\S]*?(?=\r?\n[ \t]*\r?\n|$)/g)) {
-      offset += cpLength(adapted.text.slice(utf16Cursor, match.index));
-      const text = match[0].trimEnd();
+    for (const [index, block] of textBlocks(adapted.text).entries()) {
       const p = create('p', 'adapted-paragraph');
       p.lang = 'tt';
-      p.dataset.adapted = String(block);
-      p.dataset.start = String(offset);
-      p.dataset.end = String(offset + cpLength(text));
-      block += 1;
-      adaptedWords(p, text);
+      p.dataset.adapted = String(index);
+      p.dataset.start = String(block.start);
+      p.dataset.end = String(block.end);
+      adaptedWords(p, block.text, block.start);
       textRoot.append(p);
-      const start = offset;
-      const end = offset + cpLength(text);
-      offset += cpLength(match[0]);
-      utf16Cursor = match.index + match[0].length;
-      const inside = item => Number(item.start) >= start && Number(item.start) < end;
-      const content = glossNodes((adapted.glosses || []).filter(inside), (adapted.morph_hints || []).filter(inside), seen);
-      if (!content.childNodes.length) continue;
-      const notes = create('aside', 'paragraph-hints');
-      notes.lang = 'ru';
-      notes.setAttribute('aria-label', 'Подсказки к абзацу');
-      notes.append(content);
-      p.after(notes);
+      const notes = hintsFor(adapted, block, seen);
+      if (notes) p.after(notes);
     }
+  }
+  const wordKey = part => part.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const splitTokens = text => String(text).split(/(\s+)/).filter(Boolean).map(part => ({ text: part, word: !/^\s+$/.test(part) }));
+  // Word-level LCS: whatever falls outside the common subsequence is what the model changed.
+  function diffWords(left, right) {
+    const a = left.filter(token => token.word).map(token => wordKey(token.text));
+    const b = right.filter(token => token.word).map(token => wordKey(token.text));
+    const changedLeft = new Set();
+    const changedRight = new Set();
+    // A pathological paragraph is reported as changed rather than diffed word by word.
+    if (a.length * b.length > 250000) return { changedLeft, changedRight, changed: a.join(' ') !== b.join(' ') };
+    const dp = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i -= 1) {
+      for (let j = b.length - 1; j >= 0; j -= 1) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i += 1; j += 1; continue; }
+      if (dp[i + 1][j] >= dp[i][j + 1]) { changedLeft.add(i); i += 1; }
+      else { changedRight.add(j); j += 1; }
+    }
+    for (; i < a.length; i += 1) changedLeft.add(i);
+    for (; j < b.length; j += 1) changedRight.add(j);
+    return { changedLeft, changedRight, changed: changedLeft.size > 0 || changedRight.size > 0 };
+  }
+  function fillSource(target, tokens, changed) {
+    let index = 0;
+    for (const token of tokens) {
+      if (!token.word) { target.append(document.createTextNode(token.text)); continue; }
+      const position = index;
+      index += 1;
+      target.append(changed.has(position) ? create('span', 'diff-old', token.text) : document.createTextNode(token.text));
+    }
+  }
+  function fillSimplified(target, tokens, changed, start) {
+    let offset = start;
+    let index = 0;
+    for (const token of tokens) {
+      if (!token.word) { target.append(document.createTextNode(token.text)); offset += cpLength(token.text); continue; }
+      const position = index;
+      index += 1;
+      if (!changed.has(position)) { offset = adaptedWords(target, token.text, offset); continue; }
+      const mark = create('span', 'diff-new');
+      offset = adaptedWords(mark, token.text, offset);
+      target.append(mark);
+    }
+  }
+  function plural(count, one, few, many) {
+    const hundreds = count % 100;
+    const tens = count % 10;
+    if (hundreds >= 11 && hundreds <= 14) return many;
+    if (tens === 1) return one;
+    if (tens >= 2 && tens <= 4) return few;
+    return many;
+  }
+  function renderSideBySide(adapted) {
+    // Paragraphs are paired by the server's own order, so one row holds one before/after pair.
+    showingAdapted = true;
+    textRoot.classList.add('is-comparing');
+    textRoot.replaceChildren();
+    const sources = textBlocks(adapted.original || pageText());
+    const simplified = textBlocks(adapted.text);
+    const rows = Math.max(sources.length, simplified.length);
+    const grid = create('div', 'text-compare');
+    const summary = create('p', 'compare-summary', '');
+    grid.append(summary);
+    const seen = new Set();
+    let changedRows = 0;
+    for (let index = 0; index < rows; index += 1) {
+      const source = sources[index] || { text: '', start: 0, end: 0 };
+      const target = simplified[index] || { text: '', start: 0, end: 0 };
+      const sourceTokens = splitTokens(source.text);
+      const targetTokens = splitTokens(target.text);
+      const diff = diffWords(sourceTokens, targetTokens);
+      if (diff.changed) changedRows += 1;
+      const row = create('div', `compare-row${diff.changed ? '' : ' is-same'}`);
+      const sourceCell = create('div', 'compare-cell compare-source');
+      sourceCell.append(create('span', 'compare-label', 'Оригинал'));
+      const sourceParagraph = create('p', '');
+      sourceParagraph.lang = 'tt';
+      fillSource(sourceParagraph, sourceTokens, diff.changedLeft);
+      sourceCell.append(sourceParagraph);
+      const simpleCell = create('div', 'compare-cell compare-simple');
+      simpleCell.append(create('span', 'compare-label', diff.changed ? 'Проще' : 'Проще · без изменений'));
+      const simpleParagraph = create('p', 'adapted-paragraph');
+      simpleParagraph.lang = 'tt';
+      simpleParagraph.dataset.adapted = String(index);
+      simpleParagraph.dataset.start = String(target.start);
+      simpleParagraph.dataset.end = String(target.end);
+      fillSimplified(simpleParagraph, targetTokens, diff.changedRight, target.start);
+      simpleCell.append(simpleParagraph);
+      const notes = hintsFor(adapted, target, seen);
+      if (notes) simpleCell.append(notes);
+      row.append(sourceCell, simpleCell);
+      grid.append(row);
+    }
+    summary.textContent = `Изменено ${changedRows} ${plural(changedRows, 'строка', 'строки', 'строк')} из ${rows}`;
+    textRoot.append(grid);
   }
   function renderAdaptation(result) {
     hideMenu();
     closeDrawer();
     clearAdaptation();
     const adapted = result.adaptation || result;
-    if (adapted.text && adapted.text !== adapted.original && adapted.validated) {
-      renderAdaptedText(adapted);
-      adaptationBar(true);
+    const rewritten = Boolean(adapted.text && adapted.text !== adapted.original && adapted.validated);
+    if (rewritten && textView === 'original') textView = 'adapted';
+    const side = rewritten && textView === 'side';
+    if (rewritten) {
+      if (side) renderSideBySide(adapted);
+      else renderAdaptedText(adapted);
+      adaptationBar(textView);
     } else {
       const glosses = adapted.glosses || [];
       const morphHints = adapted.morph_hints || [];
@@ -335,7 +468,7 @@
         $('page-glosses').hidden = false;
       }
     }
-    $('reading-state').textContent = adapted.validated ? 'Адаптированный текст' : 'Оригинал с подсказками';
+    $('reading-state').textContent = side ? 'Оригинал и упрощённый рядом' : adapted.validated ? 'Адаптированный текст' : 'Оригинал с подсказками';
     // The server knows why there is no rewrite (model off, a gate, a timeout); say that, not a platitude.
     showNotice(adapted.request_mode === 'targeted' ? 'Подсказки учитывают ваш комментарий.' :
       adapted.validated ? 'Более простой вариант помогает разобраться в исходном тексте.'

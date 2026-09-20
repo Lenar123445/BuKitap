@@ -122,12 +122,20 @@ def _lemma_level(analysis: dict[str, Any], pair: tuple[str, str]) -> float:
 
 
 def _dictionary_candidate(analysis: dict, threshold: float | None = None) -> str | None:
-    """Inflect approved synonyms locally; never turn a broader concept into a synonym."""
+    """Inflect approved replacements locally.
+
+    A broader word loses a nuance (сукмак 'path' -> юл 'road'), so above A2 only exact synonyms are
+    used. Below B1 the trade is the other way round: a reader who does not know the rare specific
+    word gains more from the common general one than from the nuance, gate 5 still guards the
+    meaning of the whole sentence, and the original stays one click away.
+    """
     from .lexicon import simplifications
     tokens = [t for t in _tokens(analysis) if t.get("lemma") and t.get("pos") != "np"
               and (threshold is None or float(t.get("level") or 6) > threshold)]
     try:
-        mappings = simplifications([(t["lemma"], t["pos"]) for t in tokens], synonyms_only=True)
+        # A selection (no threshold) is a word the reader asked about, so a broader word helps there too.
+        broader_ok = threshold is None or threshold < 3
+        mappings = simplifications([(t["lemma"], t["pos"]) for t in tokens], synonyms_only=not broader_ok)
     except sqlite3.OperationalError:
         return None  # Without a dictionary there is no sanctioned replacement to propose.
     source = analysis["text"]
@@ -379,7 +387,7 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     hard = {(t["lemma"], t["pos"]) for t in _tokens(analysis)
             if t.get("lemma") and t.get("pos") and float(t.get("level") or 6) > controls["lexical_threshold"]}
     eligible = {(t["lemma"], t["pos"]) for t in _tokens(analysis) if t.get("lemma") and t.get("pos")} if selection else hard
-    replacements = simplifications(list(eligible), synonyms_only=True) if eligible else {}
+    replacements = simplifications(list(eligible), synonyms_only=controls["lexical_threshold"] >= 3) if eligible else {}
     # Every lemma above the reader threshold must be visible to the model. Only
     # reviewed mappings are strict FORBIDDEN lemmas: those have a known safe
     # replacement and stage 2 can enforce that the hard form disappeared.
@@ -518,6 +526,7 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
     system, user, forbidden, named = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context,
         selection=selection,context_start=context_start)
     provider = get_provider()
+    dictionary_candidate = None
 
     async def assess(candidate, engine):
         valid, stage, message = await asyncio.to_thread(validate,text,candidate,forbidden,analysis,
@@ -545,6 +554,10 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
             if selection and len(_tokens(analysis)) == 1 and dictionary_candidate:
                 if (await assess(dictionary_candidate,"dictionary"))[0]:
                     return finish(result)
+            # The dictionary costs nothing and cannot invent a word. When the model is unreachable
+            # the reader still gets the sanctioned replacements instead of an untouched page.
+            if dictionary_candidate and provider.offline and (await assess(dictionary_candidate,"dictionary"))[0]:
+                return finish(result)
             for attempt in range(2):
                 result["attempts"] += 1
                 candidate = await provider.complete(system,user,max_tokens=_answer_tokens(text),temperature=0.0,
@@ -569,6 +582,9 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                     break
                 system += " Previous attempt rejected. " + GATE_FEEDBACK.get(stage, "Return only the simplified SOURCE.")
     except LLMUnavailable as exc:
+        # The service refused or vanished mid-request; the dictionary is still a valid simplification.
+        if dictionary_candidate and (await assess(dictionary_candidate,"dictionary"))[0]:
+            return finish(result)
         result.update(reason_code=exc.code,message=exc.message)
     except TimeoutError:
         result.update(reason_code="timeout",message="Модель не успела закончить упрощение за 60 секунд. Показан исходный фрагмент.")

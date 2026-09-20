@@ -819,3 +819,42 @@ def test_glosses_keep_one_per_lemma_and_drop_a_machine_verb_gloss_that_is_not_a_
 
     assert [g["lemma"] for g in glosses] == ["китапханә", "авырай"]
     assert glosses[0]["surface"] == "Китапханәгә"
+
+
+def test_the_dictionary_still_simplifies_when_the_model_is_unreachable(database, monkeypatch):
+    """A dead proxy must not turn a page with sanctioned replacements into an untouched original."""
+    text = "Кошлар сайрый."
+    with database() as conn:
+        conn.execute("UPDATE pages SET raw_text=?", (text,))
+    before = analysis(text, [token("Кошлар", lemma="кош", level=1, end=6),
+                             token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=4, start=7, end=13)])
+    after = analysis("Кошлар җырлый.", [token("Кошлар", lemma="кош", level=1, end=6),
+                                        token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13)])
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda value: before if value == text else after)
+    monkeypatch.setattr(adapt, "_dictionary_candidate", lambda *a, **k: "Кошлар җырлый.")
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+
+    class Dead:
+        offline = True
+        async def complete(self, *args, **kwargs):
+            raise AssertionError("the model must not be called while it is offline")
+    monkeypatch.setattr(adapt, "get_provider", lambda: Dead())
+
+    result = asyncio.run(adapt.adapt_text(text, {"level": 1.0}))
+
+    assert result["validated"] and result["text"] == "Кошлар җырлый." and result["engine"] == "dictionary"
+
+
+def test_a_replacement_is_inflected_even_when_its_valency_differs(monkeypatch):
+    """сайра is intransitive and җырла transitive; asking for җырла<iv> alone loses the replacement."""
+    asked = []
+
+    def generator(lemma, pos, tags, *, surface=""):
+        asked.append(tuple(tags))
+        return "җырлый" if "<iv>" not in tags else None
+    monkeypatch.setattr(adapt.morph, "_generate_exact", generator, raising=False)
+
+    from app import morph
+    monkeypatch.setattr(morph, "_generate_exact", generator)
+    assert morph.generate_form("җырла", "v", ["<iv>", "<prc_impf>"]) == "җырлый"
+    assert ("<iv>", "<prc_impf>") in asked and any("<tv>" in tags for tags in asked)

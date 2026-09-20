@@ -61,7 +61,29 @@ def _generator_binary() -> Path | None:
     return generator if generator != analyzer and generator.is_file() else None
 
 
+VALENCY_TAGS = ("<tv>", "<iv>")
+
+
 def generate_form(lemma: str, pos: str, tags: list[str], *, surface: str = "") -> str | None:
+    """Inflect a replacement even when it differs in valency from the word it stands for.
+
+    Transitivity belongs to the verb, not to the grammatical form the sentence needs: сайра is
+    intransitive and җырла transitive, so asking the generator for җырла<iv><prc_impf> fails and the
+    sanctioned replacement silently disappears. Retry with the valency swapped, then without it.
+    """
+    form = _generate_exact(lemma, pos, tags, surface=surface)
+    if form is not None or not any(tag in VALENCY_TAGS for tag in tags):
+        return form
+    core = [tag for tag in tags if tag not in VALENCY_TAGS]
+    swapped = ["<tv>" if tag == "<iv>" else "<iv>" for tag in tags if tag in VALENCY_TAGS] + core
+    for attempt in (swapped, core):
+        form = _generate_exact(lemma, pos, attempt, surface=surface)
+        if form is not None:
+            return form
+    return None
+
+
+def _generate_exact(lemma: str, pos: str, tags: list[str], *, surface: str = "") -> str | None:
     """Inflect one dictionary word locally, preserving the source capitalization.
 
     Unsupported readings return ``None``. Apertium's ``#``/``@`` failure markers,

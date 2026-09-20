@@ -3373,3 +3373,115 @@ p {
     color: var(--text-soft);
     margin-top: 10px;
 }
+
+/* ── Три вида текста и сравнение «оригинал / упрощённый» ───── */
+.view-switch {
+    display: inline-flex;
+    gap: 2px;
+    margin-top: 10px;
+    padding: 2px;
+    background: var(--surface);
+    border: 1px solid var(--ok-line);
+    border-radius: 999px;
+}
+
+.view-switch-option {
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1;
+    padding: 8px 15px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: background .18s, color .18s;
+}
+
+.view-switch-option:hover {
+    color: var(--ok-dark);
+}
+
+.view-switch-option.is-active {
+    background: var(--ok);
+    color: var(--on-accent);
+}
+
+.reading-text.is-comparing {
+    max-width: min(100%, 108ch);
+}
+
+.reading-text .compare-summary {
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+    margin: 0 0 16px;
+    white-space: normal;
+}
+
+.compare-row {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 10px 26px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+}
+
+.compare-row:first-of-type {
+    border-top: 0;
+    padding-top: 0;
+}
+
+.compare-cell {
+    min-width: 0;
+}
+
+.compare-cell>p {
+    margin: 0;
+    font-size: calc(var(--reader-size, 21px) * .92);
+    overflow-wrap: anywhere;
+}
+
+.compare-source>p {
+    color: var(--text-soft);
+}
+
+.compare-label {
+    display: block;
+    font-family: var(--sans);
+    font-size: 10px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+    margin-bottom: 5px;
+}
+
+.compare-row.is-same .compare-simple .compare-label {
+    color: var(--ok);
+}
+
+.diff-old {
+    background: color-mix(in srgb, var(--control-strong) 20%, transparent);
+    color: var(--muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--control-strong);
+    border-radius: 3px;
+    padding: 0 2px;
+}
+
+.diff-new {
+    background: color-mix(in srgb, var(--ok-fill) 34%, transparent);
+    border-radius: 3px;
+    padding: 0 2px;
+}
+
+.compare-cell .paragraph-hints {
+    margin: 10px 0 0;
+}
+
+@media (min-width: 900px) {
+    .compare-row {
+        grid-template-columns: 1fr 1fr;
+    }
+}
