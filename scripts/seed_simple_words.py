@@ -212,6 +212,7 @@ def main() -> int:
     data = json.loads(SEED.read_text(encoding="utf-8"))
     with get_db() as conn:
         words, links, skipped = seed_editorial(conn, data)
+        auto = import_auto_approved(conn)
         # Multiword expressions (дәү әни, игътибар белән) have no corpus frequency and sat at C2 by default,
         # which made every idiom the "hardest" word on the page. B1 is the editorial default until reviewed.
         phrases = conn.execute(
@@ -225,7 +226,7 @@ def main() -> int:
                       (SELECT COUNT(*) FROM simplify) AS pairs"""
         ).fetchone()
     print(f"[simple] A1/A2 из lexicon: {mirrored}; редакторских простых слов: {words}; всего {totals['simple']}")
-    print(f"[simple] редакторских связей: {links}")
+    print(f"[simple] редакторских связей: {links}; подтверждённых по LaBSE из сида: {auto}")
     print(f"[simple] леммы со ссылкой на простое слово: {totals['linked']}; пар в simplify: {totals['pairs']}")
     print(f"[simple] устойчивых выражений переведено с C2 на B1 по умолчанию: {phrases}")
     if skipped:
