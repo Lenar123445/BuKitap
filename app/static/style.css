@@ -3350,3 +3350,23 @@ p {
     text-decoration: underline dotted;
     text-underline-offset: 3px;
 }
+
+/* Grammar hints are folded by default; the summary shows how many there are. */
+.morph-hints-toggle {
+    margin-top: 6px;
+}
+
+.morph-hints-toggle > summary {
+    cursor: pointer;
+    font-size: 11px;
+    color: var(--muted);
+    list-style: none;
+}
+
+.morph-hints-toggle > summary::before {
+    content: "\25B8  ";
+}
+
+.morph-hints-toggle[open] > summary::before {
+    content: "\25BE  ";
+}

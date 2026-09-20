@@ -129,18 +129,24 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     return True, None, "Смысл и факты сохранены, сложность снижена."
 
 
+def _informative(token: dict[str, Any]) -> bool:
+    """A gloss that repeats the word (a name parsed as a homonymous noun: Булат → булат) explains nothing."""
+    translation = str(token.get("translation_ru") or "").strip().casefold()
+    return bool(translation) and translation not in {str(token.get("lemma") or "").casefold(), token["surface"].casefold()}
+
+
 def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dict], list[dict]]:
     tokens = _tokens(analysis)
     glosses = [
         {key: t.get(key) for key in ("surface", "start", "end", "lemma", "level", "translation_ru")}
         for t in tokens
-        if t.get("translation_ru") and float(t.get("level") or 6) > controls["lexical_threshold"]
+        if _informative(t) and float(t.get("level") or 6) > controls["lexical_threshold"]
     ]
     # Even an elementary page can have useful glosses when the reader explicitly asks.
     if not glosses:
         glosses = [
             {key: t.get(key) for key in ("surface", "start", "end", "lemma", "level", "translation_ru")}
-            for t in tokens if t.get("translation_ru") and float(t.get("level") or 6) > controls["level"]
+            for t in tokens if _informative(t) and float(t.get("level") or 6) > controls["level"]
         ]
     amount = math.ceil(len(tokens) * controls["morph_hint_fraction"])
     eligible = [t for t in tokens if t.get("tags") and not t.get("unknown")]
@@ -200,7 +206,8 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
             for attempt in range(2):
                 candidate = await provider.complete(system, user, max_tokens=512, temperature=0.2 if attempt == 0 else 0.0)
                 if not candidate.strip():
-                    result["message"] = "Упрощение недоступно для этого запроса. Показан оригинал со словарными подсказками."
+                    result["message"] = ("Модель не подключена — показан оригинал с подсказками." if provider.offline
+                                         else "Модель не предложила упрощение — показан оригинал с подсказками.")
                     break
                 valid, stage, message = await asyncio.to_thread(validate, text, candidate, forbidden, analysis)
                 if valid:
@@ -283,7 +290,8 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
               "glosses": glosses if all_valid else original_glosses,
               "morph_hints": morph_hints if all_valid else original_hints, "knobs": controls,
               "message": ("Текст упрощён с сохранением смысла." if all_valid else
-                          "Показан оригинал с подсказками: упрощение не прошло проверку."), "cached": False}
+                          next((r.get("message") for r in results if not r["validated"] and r.get("message")),
+                               "Показан оригинал с подсказками: упрощение не прошло проверку.")), "cached": False}
     if timed_out:
         result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
     with get_db() as conn:

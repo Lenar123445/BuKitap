@@ -176,7 +176,10 @@
         if (explanations.length) item.title = explanations.join(' ');
         hints.append(item);
       }
-      fragment.append(hints);
+      // Grammar is the noisiest hint: one click away instead of a grey block under every paragraph.
+      const details = create('details', 'morph-hints-toggle');
+      details.append(create('summary', '', `Грамматика · ${morphHints.length}`), hints);
+      fragment.append(details);
     }
     return fragment;
   }
@@ -216,8 +219,10 @@
       }
     }
     $('reading-state').textContent = adapted.validated ? 'Адаптированный текст' : 'Оригинал с подсказками';
+    // The server knows why there is no rewrite (model off, a gate, a timeout); say that, not a platitude.
     showNotice(adapted.request_mode === 'targeted' ? 'Подсказки учитывают ваш комментарий.' :
-      adapted.validated ? 'Более простой вариант помогает разобраться в исходном тексте.' : 'Словарные и грамматические подсказки — рядом с текстом.');
+      adapted.validated ? 'Более простой вариант помогает разобраться в исходном тексте.'
+        : (adapted.message || 'Словарные и грамматические подсказки — рядом с текстом.'));
     if (adapted.knobs) data.knobs = adapted.knobs;
   }
   async function adaptPage() {

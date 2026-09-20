@@ -138,6 +138,13 @@ def test_repeated_help_on_one_page_reads_it_one_level_down_without_counting_an_a
     assert nudged["rate_concrete"] == pytest.approx(0.35) and nudged["attempts_concrete"] == 4
 
 
+def test_a_gloss_that_merely_repeats_the_word_is_not_shown():
+    name = token("Булат", lemma="булат", translation_ru="булат", level=3, end=5)
+    word = token("сукмак", lemma="сукмак", translation_ru="тропинка", level=4, start=6, end=12)
+    glosses, _ = adapt._hints(analysis("Булат сукмак", [name, word]), scoring.knobs({"level": 1.0}))
+    assert [gloss["surface"] for gloss in glosses] == ["сукмак"]
+
+
 def test_full_validation_passes_only_after_all_checks(monkeypatch):
     before, after = analysis("Катлаулы сүз", [token(level=4)]), analysis("Гади сүзләр", [token(level=2)])
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == before["text"] else after)
