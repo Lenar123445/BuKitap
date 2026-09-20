@@ -23,6 +23,7 @@
   let menuAnchor;
   let adaptationTimer;
   let adaptationController;
+  let adaptationRequested = false;
   let pageLoading = false;
   let pageEpoch = 0;
   let drawerEpoch = 0;
@@ -69,7 +70,7 @@
     // Rounded, not floored: a manual B1 (3.0) must survive the first wrong answer (2.85).
     const index = Math.min(5, Math.max(0, Math.round(Number(state.level) || 2) - 1));
     $('reader-level').textContent = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'][index];
-    $('session-mode').textContent = state.isolated ? 'Отдельный прогресс' : 'Подсказки подстраиваются';
+    $('session-mode').textContent = state.isolated ? 'Отдельный прогресс' : '';
   }
   function showNotice(message) {
     $('reader-notice').textContent = message;
@@ -139,7 +140,7 @@
     $('page-jump').max = pageCount;
     updateScores(data.state);
     clearAdaptation();
-    if (data.adaptation) renderAdaptation(data.adaptation);
+    if (adaptationRequested && data.adaptation) renderAdaptation(data.adaptation);
   }
   function clearAdaptation() {
     originalEpoch += 1;
@@ -222,6 +223,8 @@
   async function adaptPage() {
     clearTimeout(adaptationTimer);
     if ($('adapt-page').disabled) return;
+    adaptationRequested = true;
+    if (data.adaptation) { renderAdaptation(data.adaptation); return; }
     const controller = new AbortController();
     adaptationController = controller;
     const epoch = pageEpoch;
@@ -453,14 +456,16 @@
     clearTimeout(adaptationTimer);
     adaptationController?.abort();
     data.adaptation = null;
+    adaptationRequested = false;
     clearAdaptation();
     toast('Вы читаете оригинальный текст.');
   });
 
-  async function loadPage(number, automaticAdaptation = true) {
+  async function loadPage(number) {
     if (pageLoading || !Number.isInteger(number) || number < 1 || number > pageCount || number === pageNo) return;
     pageLoading = true;
     pageEpoch += 1;
+    adaptationRequested = false;
     clearTimeout(adaptationTimer);
     adaptationController?.abort();
     $('next-page').disabled = true;
@@ -482,7 +487,6 @@
       prepareQuiz();
       history.pushState({ page: pageNo }, '', `/read/${docId}?page=${pageNo}`);
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (automaticAdaptation && !data.adaptation) adaptationTimer = setTimeout(adaptPage, 700);
     } catch (error) { showNotice(error.message); prepareQuiz(); }
     finally {
       pageLoading = false;
@@ -651,7 +655,7 @@
   $('quiz-dialog').addEventListener('close', () => { waitingForQuiz = false; });
   $('next-page').addEventListener('click', openQuiz);
   $('next-page-direct').addEventListener('click', () => { if (!pageLoading) nextDestination(); });
-  $('previous-page').addEventListener('click', () => loadPage(pageNo - 1, false));
+  $('previous-page').addEventListener('click', () => loadPage(pageNo - 1));
   // The "N из M" counter in the top line is the place readers expect to type a page number.
   $('page-number').addEventListener('click', () => { $('page-jump').focus(); $('page-jump').select(); });
   $('page-jump-form').addEventListener('submit', event => {
@@ -671,7 +675,7 @@
     const target = event.target;
     if (target.matches('input,textarea,button,a,[contenteditable=true]') || document.querySelector('dialog[open]')) return;
     if (event.altKey && event.key === 'ArrowRight') { event.preventDefault(); openQuiz(); }
-    if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); loadPage(pageNo - 1, false); }
+    if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); loadPage(pageNo - 1); }
   });
   window.addEventListener('popstate', () => { window.location.reload(); });
   const repositionMenu = () => { if (!menu.hidden && menuAnchor) placeMenu(menuAnchor); };
@@ -681,5 +685,4 @@
   window.visualViewport?.addEventListener('scroll', repositionMenu);
   renderPage();
   prepareQuiz();
-  if (pageNo > 1 && !data.adaptation) adaptationTimer = setTimeout(adaptPage, 700);
 })();

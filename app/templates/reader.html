@@ -13,22 +13,19 @@
       <div class="reading-progress"><span id="reading-progress-fill"></span></div>
     </div>
     <div class="sidebar-section"><span class="eyebrow">Ваш темп</span>
-      <div class="reader-level"><span id="reader-level">A2</span><small id="session-mode">Подсказки
-          подстраиваются</small></div>
+      <div class="reader-level"><span id="reader-level">A2</span><small id="session-mode"></small></div>
       <div class="mini-axis"><span>Лексика</span><b id="score-concrete">50%</b><i><span id="bar-concrete"></span></i>
       </div>
       <div class="mini-axis"><span>Смысл</span><b id="score-gist">50%</b><i><span id="bar-gist"></span></i></div>
       <div class="mini-axis"><span>Грамматика</span><b id="score-grammar">50%</b><i><span id="bar-grammar"></span></i>
       </div>
-      <p class="sidebar-note">Самопроверка помогает подобрать подсказки для следующей страницы.</p>
     </div>
     <div class="sidebar-tip"><span aria-hidden="true">✿</span>
       <p>Непонятное слово?<br><strong>Нажмите или выделите.</strong><br>Поможем разобраться.</p>
     </div>
   </aside>
   <div class="reading-workspace">
-    <div class="reading-topline"><a class="back-link mobile-back" href="/">← Библиотека</a><span class="eyebrow">Татарча
-        укыйбыз</span><span class="page-counter">Страница <button type="button" id="page-number" class="page-counter-jump" title="Перейти к странице">{{ page_no }}</button> из <span
+    <div class="reading-topline"><a class="back-link mobile-back" href="/">← Библиотека</a><span class="page-counter">Страница <button type="button" id="page-number" class="page-counter-jump" title="Перейти к странице">{{ page_no }}</button> из <span
           id="page-count">{{ document.page_count }}</span></span></div>
     <header class="reading-heading">
       <h1>{{ document.title }}</h1>
@@ -52,8 +49,6 @@
     </noscript>
     <div id="page-glosses" class="page-glosses" hidden></div>
     <div class="reading-bottom">
-      <p class="reading-legend"><span class="legend-word">Подчёркнутые слова</span> — чуть сложнее. Нажмите, чтобы
-        понять.</p>
       <nav class="page-navigation" aria-label="Страницы истории">
         <div class="page-position"><button class="btn btn-outline" id="previous-page" type="button"><span aria-hidden="true">←</span> Назад</button>
           <form id="page-jump-form" class="page-jump"><label for="page-jump">Страница</label><input id="page-jump" name="page" type="number" inputmode="numeric" min="1" max="{{ document.page_count }}" value="{{ page_no }}" required aria-label="Номер страницы"><span aria-hidden="true">из {{ document.page_count }}</span><button class="icon-btn" type="submit" aria-label="Перейти к странице">↗</button></form>
@@ -61,7 +56,6 @@
         </div>
         <div class="next-page-actions"><button class="btn btn-accent" id="next-page" type="button">Далее с вопросами →</button><button class="btn btn-text" id="next-page-direct" type="button">Далее без вопросов →</button></div>
       </nav>
-      <p class="reading-footer-note">Не спешите. Каждая понятная строчка — уже шаг вперёд.</p>
     </div>
   </div>
 </div>

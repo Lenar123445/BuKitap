@@ -129,6 +129,8 @@ def exercise(base,database):
         expect(page.locator('#page-number')).to_have_text('2')
         expect(page.locator('#score-gist')).to_have_text('35%')
         expect(page.locator('#score-grammar')).to_have_text('65%')
+        expect(page.locator('#reading-state')).to_have_text('Оригинальный текст')
+        page.locator('#adapt-page').click()
         expect(page.locator('#reading-state')).to_have_text('Оригинал с подсказками')
         page.locator('#page-jump').fill('1')
         page.locator('#page-jump-form button').click()
