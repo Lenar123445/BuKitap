@@ -5,11 +5,9 @@
 <div class="page-shell library-shell">
   <section class="library-hero" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <span class="eyebrow"><span class="accent-dash"></span> Татарский становится ближе</span>
       <h1 id="hero-title">За каждой строчкой<br><em>новое понимание.</em></h1>
       <p class="hero-description">Читайте истории на татарском. Разбирайтесь в незнакомых словах. Получайте столько подсказок, сколько нужно именно вам.</p>
       <div class="hero-actions"><a class="btn btn-accent" href="#library">Выбрать историю <span aria-hidden="true">↗</span></a>{% if not child_profile %}<button class="btn btn-text" type="button" data-open-upload>Загрузить свой текст <span aria-hidden="true">+</span></button>{% endif %}</div>
-      <p class="hero-note"><span class="tiny-star" aria-hidden="true">✿</span> Не нужно понимать каждое слово, чтобы начать.</p>
     </div>
     <div class="hero-art" aria-hidden="true">
       <span class="art-orbit"></span><span class="art-flower">✿</span>
@@ -24,13 +22,13 @@
     <div><span class="step-number">03</span><p><strong>Находите свой темп</strong><span>Текст подстраивается под вас</span></p></div>
   </section>
   <section id="library" class="library-section" aria-labelledby="library-title">
-    <div class="section-heading"><div><span class="eyebrow">Кечкенә хикәяләр · Небольшие истории</span><h2 id="library-title">С чего начнём?</h2></div><form class="audience-filter" action="/#library" method="get"><label for="audience-filter">Кому подбираем истории</label><div><select id="audience-filter" name="audience" class="form-control">{% for value, label in [('all', 'Всем читателям'), ('children', 'Для детей'), ('adults', 'Для взрослых'), ('seniors', 'Для старшего возраста')] %}{% if not child_profile or value == 'children' %}<option value="{{ value }}" {% if (audience or 'all') == value %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select><button type="submit" class="btn btn-outline small-btn">Показать</button></div></form></div>
+    <div class="section-heading"><div><h2 id="library-title">С чего начнём?</h2></div><form class="audience-filter" action="/#library" method="get"><label for="audience-filter">Кому подбираем истории</label><div><select id="audience-filter" name="audience" class="form-control">{% for value, label in [('all', 'Всем читателям'), ('children', 'Для детей'), ('adults', 'Для взрослых'), ('seniors', 'Для старшего возраста')] %}{% if not child_profile or value == 'children' %}<option value="{{ value }}" {% if (audience or 'all') == value %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select><button type="submit" class="btn btn-outline small-btn">Показать</button></div></form></div>
     {% if audience == 'children' %}<p class="audience-note">В детской подборке — только истории с отметкой «для детей». Новые тексты получают её после проверки командой.</p>{% endif %}
     <div class="book-grid">
       {% for doc in docs if doc.is_demo %}
       <article class="book-card book-tone-{{ loop.index0 % 3 }}">
         <a class="book-cover" href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %} aria-label="Читать {{ doc.title }}">
-          <span class="cover-category">УКУ ӨЧЕН / ДЛЯ ЧТЕНИЯ</span><span class="cover-art cover-art-{{ loop.index0 % 3 }}"><span></span><i></i><b></b></span><span class="cover-index">0{{ loop.index }}<span>✿</span></span>
+          <span class="cover-art cover-art-{{ loop.index0 % 3 }}"><span></span><i></i><b></b></span><span class="cover-index">0{{ loop.index }}<span>✿</span></span>
         </a>
         <div class="book-details"><div class="book-meta"><span>Демо-история{% if doc.content_rating == 'safe' %} · Для детей{% elif doc.content_rating == 'mature' %} · 18+{% endif %}</span><span>{{ doc.page_count }} стр.</span></div><h3><a href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %}>{{ doc.title }}</a></h3><p>{{ doc.description or 'Небольшая история на татарском — с переводами, разбором слов и самопроверкой.' }}</p><a class="read-link" href="/read/{{ doc.id }}" {% if user %}data-read-doc="{{ doc.id }}" data-doc-title="{{ doc.title }}"{% endif %}>Начать читать <span aria-hidden="true">↗</span></a></div>
       </article>
