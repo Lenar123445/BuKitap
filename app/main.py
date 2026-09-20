@@ -122,7 +122,9 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Cache-Control"] = "no-store" if not request.url.path.startswith("/static/") else "public, max-age=3600"
+    # Статика кэшируется, но браузер каждый раз сверяет ETag: иначе после
+    # правки стилей или скриптов страница час показывает старую версию.
+    response.headers["Cache-Control"] = "no-store" if not request.url.path.startswith("/static/") else "public, no-cache"
     return response
 
 
