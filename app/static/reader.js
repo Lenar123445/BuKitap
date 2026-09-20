@@ -228,22 +228,45 @@
     const button = create('button', 'btn btn-outline small-btn', adaptedShown ? 'Показать оригинал' : 'Показать упрощённый вариант');
     button.type = 'button';
     button.addEventListener('click', () => {
-      if (adaptedShown) { showingAdapted = false; adaptationRequested = false; renderPage(); adaptationBar(false); }
+      if (adaptedShown) showOriginal();
       else renderAdaptation(data.adaptation);
     });
     panel.replaceChildren(create('span', 'eyebrow', adaptedShown ? 'Упрощённый текст' : 'Оригинальный текст'),
-      create('small', '', adaptedShown ? 'На экране один текст — упрощённый. Перевод и разбор по нажатию на слово работают в оригинале.'
+      create('small', '', adaptedShown ? 'На экране один текст — упрощённый. Нажмите на слово, чтобы увидеть перевод и разбор.'
         : 'Упрощённый вариант сохранён — его можно вернуть.'), button);
     panel.hidden = false;
+  }
+  function showOriginal() {
+    showingAdapted = false;
+    adaptationRequested = false;
+    renderPage();
+    adaptationBar(false);
+  }
+  let adaptedCount = 0;
+  function adaptedWords(target, text) {
+    // Same affordance as renderPage(): each word is a focusable, button-like span.
+    for (const part of text.split(/(\p{L}[\p{L}\p{M}\u2019'-]*)/gu)) {
+      if (!part) continue;
+      if (!/^\p{L}/u.test(part)) { target.append(document.createTextNode(part)); continue; }
+      const word = create('span', 'word', part);
+      word.tabIndex = 0;
+      word.setAttribute('role', 'button');
+      word.setAttribute('aria-label', `${part}: перевод и разбор`);
+      target.append(word);
+    }
   }
   function renderAdaptedText(adapted) {
     // One text on the screen: the simplified paragraphs replace the original ones instead of duplicating them.
     showingAdapted = true;
     textRoot.replaceChildren();
     const seen = new Set();
+    let block = 0;
     for (const match of adapted.text.matchAll(/[^\n]+(?:\n(?!\n)[^\n]+)*/g)) {
-      const p = create('p', 'adapted-paragraph', match[0]);
+      const p = create('p', 'adapted-paragraph');
       p.lang = 'tt';
+      p.dataset.adapted = String(block);
+      block += 1;
+      adaptedWords(p, match[0]);
       textRoot.append(p);
       const start = match.index;
       const end = start + match[0].length;
@@ -256,6 +279,7 @@
       notes.append(content);
       p.after(notes);
     }
+    adaptedCount = block;
   }
   function renderAdaptation(result) {
     clearAdaptation();
@@ -309,14 +333,9 @@
       try {
         const result = await window.Kitap.streamAdaptation(`/api/pages/${docId}/${pageNo}/adapt/stream`, event => {
           if (epoch !== pageEpoch || requestOriginal !== originalEpoch) return;
-          if (event.type === 'progress' && event.total) showNotice(`Подбираем подсказки: абзац ${event.paragraph} из ${event.total}…`);
-          if (event.type === 'paragraph') {
-            const panel = $('adaptation-panel');
-            if (panel.hidden) panel.replaceChildren(create('span', 'eyebrow', 'Более простой вариант'));
-            const paragraph = create('p', '', event.text);
-            paragraph.lang = 'tt';
-            panel.append(paragraph);
-            panel.hidden = false;
+          // Progress only: the rewrite is rendered once, when it is final, so nothing appears and then vanishes.
+          if ((event.type === 'progress' || event.type === 'paragraph') && event.total) {
+            showNotice(`Готовим более простой вариант: абзац ${Math.min(Number(event.paragraph) || 1, event.total)} из ${event.total}…`);
           }
         }, { signal: controller.signal });
         if (epoch === pageEpoch && requestOriginal === originalEpoch) { data.adaptation = result; renderAdaptation(result); }
@@ -343,6 +362,30 @@
       selection: { start, end, text },
       sentence: sentences.length ? sentences.map(s => s.text).join(' ') : containing.map(p => p.text).join('\n\n'),
       paragraph: containing.map(p => p.text).join('\n\n')
+    };
+  }
+  function adaptedBlockFor(node) {
+    const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+    return element?.closest('p[data-adapted]');
+  }
+  // The server resolves a selection against the stored original page, so a fragment of the rewrite
+  // travels with the offsets of the original paragraph it replaced — never with offsets of its own.
+  function adaptedSelectionContext(block, raw) {
+    const text = String(raw || '').trim();
+    if (!block || !text) return null;
+    const list = paragraphs();
+    const origin = list[Number(block.dataset.adapted)];
+    if (!origin || adaptedCount !== list.length) return { unmapped: true, selection: { start: 0, end: 1, text } };
+    const at = origin.text.indexOf(text);
+    const start = at >= 0 ? origin.start + cpLength(origin.text.slice(0, at)) : origin.start;
+    const end = at >= 0 ? start + cpLength(text) : origin.end;
+    return {
+      doc_id: docId, page_no: pageNo,
+      selection: { start, end, text },
+      sentence: origin.text,
+      paragraph: origin.text,
+      // The rewrite worded it differently: the range covers the whole original paragraph.
+      approximate: at < 0
     };
   }
   function paragraphFor(node) {
@@ -374,13 +417,24 @@
     if (keyboard) menu.querySelector('button').focus({ preventScroll: true });
   }
   function captureSelection() {
-    if (showingAdapted) return;
     // While the button is held the selection is still moving: placing the menu now makes it jump
     // around and vanish as the pointer leaves the text. It is placed once, on release.
     if (pointerHeld) return;
     const selected = window.getSelection();
     if (!selected || selected.isCollapsed || !selected.rangeCount) return;
     const range = selected.getRangeAt(0);
+    if (showingAdapted) {
+      const startBlock = adaptedBlockFor(range.startContainer);
+      const endBlock = adaptedBlockFor(range.endContainer);
+      if (!startBlock || !endBlock || !textRoot.contains(startBlock)) return hideMenu();
+      if (startBlock !== endBlock) {
+        if (!gestureNotified) { toast('Выделите фрагмент внутри одного абзаца.'); gestureNotified = true; }
+        return;
+      }
+      activeSelection = adaptedSelectionContext(startBlock, range.toString());
+      if (activeSelection) placeMenu(range.cloneRange());
+      return;
+    }
     const startParagraph = paragraphFor(range.startContainer);
     const endParagraph = paragraphFor(range.endContainer);
     if (!startParagraph || !endParagraph || !textRoot.contains(startParagraph) || !textRoot.contains(endParagraph)) return hideMenu();
@@ -394,13 +448,15 @@
     if (selected && !selected.isCollapsed) return;
     const word = event.target.closest('.word');
     if (!word) return hideMenu();
-    activeSelection = selectionContext(Number(word.dataset.offset), Number(word.dataset.end));
+    activeSelection = showingAdapted ? adaptedSelectionContext(adaptedBlockFor(word), word.textContent)
+      : selectionContext(Number(word.dataset.offset), Number(word.dataset.end));
     if (activeSelection) placeMenu(word);
   });
   textRoot.addEventListener('keydown', event => {
     if ((event.key !== 'Enter' && event.key !== ' ') || !event.target.matches('.word')) return;
     event.preventDefault();
-    activeSelection = selectionContext(Number(event.target.dataset.offset), Number(event.target.dataset.end));
+    activeSelection = showingAdapted ? adaptedSelectionContext(adaptedBlockFor(event.target), event.target.textContent)
+      : selectionContext(Number(event.target.dataset.offset), Number(event.target.dataset.end));
     if (activeSelection) placeMenu(event.target, true);
   });
   document.addEventListener('selectionchange', () => {
@@ -471,7 +527,19 @@
   }
   function renderSelectionAdaptation(result, body) {
     const adapted = result.adaptation || result;
-    if (adapted.text) body.append(create('p', 'drawer-adapted-text', adapted.text));
+    // The drawer already echoes the chosen fragment; a rewrite replaces that echo instead of doubling it.
+    const echo = body.querySelector('.drawer-selected');
+    const original = String(adapted.original ?? echo?.textContent ?? '');
+    const text = String(adapted.text ?? '');
+    const rewritten = Boolean(text.trim()) && text.trim() !== original.trim();
+    if (!rewritten) echo?.classList.add('is-plain');
+    else if (echo) echo.textContent = text;
+    else body.append(create('p', 'drawer-selected', text));
+    if (rewritten && original.trim()) {
+      const was = create('div', 'drawer-original');
+      was.append(create('span', 'drawer-original-label', 'Было'), create('p', '', original));
+      body.append(was);
+    }
     body.append(glossNodes(adapted.glosses, adapted.morph_hints));
     const reasons = {
       busy: 'Модель сейчас занята. Повторите упрощение через несколько секунд.',
@@ -486,10 +554,20 @@
     if (adapted.reason_code) status.dataset.reason = adapted.reason_code;
     body.append(status);
     if (adapted.request_mode === 'targeted') body.append(create('p', 'drawer-caption', 'Подсказки подобраны с учётом вашего комментария.'));
-    if (adapted.comment_explanation) body.append(create('p', 'drawer-caption', adapted.comment_explanation));
+    const explanation = result.comment_explanation || adapted.comment_explanation;
+    if (explanation) body.append(create('p', 'drawer-comment-explanation', explanation));
+  }
+  function originalOnlyDrawer(selected) {
+    openDrawer('Разбор на оригинале', selected);
+    $('drawer-content').append(create('p', 'drawer-caption', 'Разбор и перевод работают на оригинальном тексте.'));
+    const button = create('button', 'btn btn-outline small-btn', 'Показать оригинал');
+    button.type = 'button';
+    button.addEventListener('click', showOriginal);
+    $('drawer-content').append(button);
   }
   async function selectionAction(action, comment = '', selection = activeSelection) {
     if (!selection) return;
+    if (selection.unmapped) { originalOnlyDrawer(selection.selection.text); return; }
     if (action === 'comment' && !comment) {
       openDrawer('Что именно непонятно?', selection.selection.text);
       const form = create('form', 'comment-form');
@@ -509,7 +587,8 @@
     const epoch = openDrawer(title, selection.selection.text);
     const loading = loadingDrawer();
     try {
-      const result = await api('/api/selection', { method: 'POST', body: { ...selection, action, comment } });
+      const { approximate, unmapped, ...payload } = selection;
+      const result = await api('/api/selection', { method: 'POST', body: { ...payload, action, comment } });
       if (epoch !== drawerEpoch) return;
       loading.remove();
       if (result.hints_lowered) toast('Эта страница даётся непросто — подсказки на ней станут подробнее.');
@@ -519,6 +598,8 @@
     } catch (error) {
       if (epoch !== drawerEpoch) return;
       loading.remove();
+      // The stored original has no such fragment: offer the original page instead of a dead end.
+      if (selection.approximate && error.message.startsWith('Выделение изменилось')) return originalOnlyDrawer(selection.selection.text);
       $('drawer-content').append(create('p', 'form-error', error.message));
       const retry = create('button', 'btn btn-outline small-btn', 'Попробовать ещё раз');
       retry.type = 'button';

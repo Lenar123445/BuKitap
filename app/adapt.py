@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 import time
 import threading
 from typing import Any
@@ -121,7 +122,10 @@ def _dictionary_candidate(analysis: dict, threshold: float | None = None) -> str
     from .lexicon import simplifications
     tokens = [t for t in _tokens(analysis) if t.get("lemma") and t.get("pos") != "np"
               and (threshold is None or float(t.get("level") or 6) > threshold)]
-    mappings = simplifications([(t["lemma"], t["pos"]) for t in tokens], synonyms_only=True)
+    try:
+        mappings = simplifications([(t["lemma"], t["pos"]) for t in tokens], synonyms_only=True)
+    except sqlite3.OperationalError:
+        return None  # Without a dictionary there is no sanctioned replacement to propose.
     source = analysis["text"]
     replacements = []
     for token in tokens:
@@ -158,7 +162,7 @@ def _context_pair(original: str, candidate: str, context: str, start: int | None
 def validate(original: str, candidate: str, forbidden: set[str] | None = None,
              original_analysis: dict[str, Any] | None = None,
              lexical_threshold: float = 3.0, *, context: str = "",
-             context_start: int | None = None) -> tuple[bool, int | None, str]:
+             context_start: int | None = None, targeted: set[str] | None = None) -> tuple[bool, int | None, str]:
     """Ordered validation. A missing semantic model is an explicit failure.
 
     Source and candidate are re-analysed with local Apertium so acceptance is
@@ -210,6 +214,12 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     if not original or (not proven_word and not 0.5 <= len(candidate) / len(original) <= 1.5):
         return False, 6, "Объём предложенного варианта слишком сильно изменился."
 
+    # A comment names one word. Rewriting a single sentence around it cannot lower the lexical
+    # excess of a whole block, so the bar for a targeted request is the reader's own: the word he
+    # named is gone. Meaning, facts and volume are still checked above.
+    if targeted and not output_lemmas.intersection(lemma.casefold() for lemma in targeted):
+        return True, None, "Непонятное слово заменено, смысл сохранён."
+
     source_difficulty = _difficulty_excess(source_tokens, lexical_threshold)
     output_difficulty = _difficulty_excess(output_tokens, lexical_threshold)
     if source_difficulty > 0:
@@ -252,19 +262,59 @@ def _informative(token: dict[str, Any]) -> bool:
     return translation not in {lemma, token["surface"].casefold(), lemma.translate(TATAR_TO_RUSSIAN)}
 
 
+GLOSS_KEYS = ("surface", "start", "end", "lemma", "level", "translation_ru")
+VERB_POS = {"v", "vaux", "vblex", "vbser", "vbmod"}
+RUSSIAN_VERB_ENDINGS = ("ть", "ться", "чь", "чься")
+
+
+def _machine_glossed(tokens: list[dict[str, Any]]) -> set[tuple[str, str]]:
+    """Which (lemma, pos) got their Russian from machine translation rather than a reviewed source."""
+    pairs = {(str(t.get("lemma")), str(t.get("pos"))) for t in tokens if t.get("lemma") and t.get("pos")}
+    if not pairs:
+        return set()
+    lemmas = sorted({lemma for lemma, _ in pairs})
+    with get_db() as conn:
+        try:
+            rows = conn.execute(
+                f"SELECT lemma, pos FROM lexicon WHERE translation_source = 'yandex-mt' "
+                f"AND lemma IN ({','.join('?' for _ in lemmas)})", lemmas).fetchall()
+        except sqlite3.OperationalError:
+            return set()  # A dictionary without provenance cannot tell a machine gloss from a reviewed one.
+    return {(row["lemma"], row["pos"]) for row in rows} & pairs
+
+
+def _usable_glosses(tokens: list[dict[str, Any]], threshold: float) -> list[dict]:
+    """Glosses the reader can trust, at most one per lemma.
+
+    Two kinds of junk come out of the dictionary. A machine translation of a verb that holds no
+    Russian verb at all («алкышлаш → аплодисменты») translated some other reading of the word, so
+    it is dropped; a phrase that does contain one («авырай → становиться тяжелым») is kept.
+    A second surface of a lemma already glossed in this block («китапханәгә» after «Китапханәдә»)
+    repeats the same word to the reader, so only the first occurrence is kept.
+    """
+    candidates = [t for t in tokens if _informative(t) and float(t.get("level") or 6) > threshold]
+    machine = _machine_glossed(candidates)
+    glosses, seen = [], set()
+    for token in candidates:
+        lemma = str(token.get("lemma") or "").casefold()
+        if lemma in seen:
+            continue
+        translation = str(token.get("translation_ru") or "").strip().casefold()
+        if ((str(token.get("lemma")), str(token.get("pos"))) in machine
+                and token.get("pos") in VERB_POS
+                and not any(word.endswith(RUSSIAN_VERB_ENDINGS) for word in re.findall(r"[^\W\d_]+", translation))):
+            continue
+        seen.add(lemma)
+        glosses.append({key: token.get(key) for key in GLOSS_KEYS})
+    return glosses
+
+
 def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dict], list[dict]]:
     tokens = _tokens(analysis)
-    glosses = [
-        {key: t.get(key) for key in ("surface", "start", "end", "lemma", "level", "translation_ru")}
-        for t in tokens
-        if _informative(t) and float(t.get("level") or 6) > controls["lexical_threshold"]
-    ]
+    glosses = _usable_glosses(tokens, controls["lexical_threshold"])
     # Even an elementary page can have useful glosses when the reader explicitly asks.
     if not glosses:
-        glosses = [
-            {key: t.get(key) for key in ("surface", "start", "end", "lemma", "level", "translation_ru")}
-            for t in tokens if _informative(t) and float(t.get("level") or 6) > controls["level"]
-        ]
+        glosses = _usable_glosses(tokens, controls["level"])
     amount = math.ceil(len(tokens) * controls["morph_hint_fraction"])
     eligible = [t for t in tokens if t.get("tags") and not t.get("unknown")]
     eligible.sort(key=lambda t: (-len(t.get("tags", [])), t["start"]))
@@ -273,14 +323,49 @@ def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dic
     rules = {}
     if tags:
         with get_db() as conn:
-            rows = conn.execute(f"SELECT * FROM morph_rules WHERE tag IN ({','.join('?' for _ in tags)})", tags)
-            rules = {row["tag"]: dict(row) for row in rows}
+            try:
+                rows = conn.execute(f"SELECT * FROM morph_rules WHERE tag IN ({','.join('?' for _ in tags)})", tags)
+                rules = {row["tag"]: dict(row) for row in rows}
+            except sqlite3.OperationalError:
+                pass  # Without the rule table a hint still shows the tags themselves.
     hints = []
     for token in sorted(selected, key=lambda t: t["start"]):
         hints.append({"surface": token["surface"], "start": token["start"], "end": token["end"],
                       "lemma": token.get("lemma"), "tags": token["tags"],
                       "rules": [rules[tag] for tag in token["tags"] if tag in rules]})
     return glosses, hints
+
+
+def _same_word(word: str, form: str) -> bool:
+    """Tatar affixes are suffixes, so a quoted word and the form in the text share a stem."""
+    if len(word) < 3 or len(form) < 3:
+        return False
+    if word == form:
+        return True
+    short, long = sorted((word, form), key=len)
+    return len(short) >= 4 and long.startswith(short) and len(long) - len(short) <= 4
+
+
+def _mentioned(comment: str, analysis: dict[str, Any], limit: int = 3) -> set[str]:
+    """Lemmas of the words the reader named in his comment.
+
+    The comment is written in Russian around a Tatar word quoted as the reader saw it («слово
+    балкый»), while the text may hold only an inflected form of it and the dictionary only the
+    lemma («балкы»), so a quoted word matches a token by surface, by lemma or by a shared stem.
+    Proper names are never named this way: they must survive the rewrite letter for letter.
+    """
+    words = {w.casefold() for w in re.findall(r"[^\W\d_]{3,}", comment)}
+    named = set()
+    for token in _tokens(analysis):
+        lemma = str(token.get("lemma") or "").casefold()
+        surface = str(token.get("surface") or "").casefold()
+        if not lemma or token.get("pos") == "np" or lemma in named:
+            continue
+        if any(_same_word(word, surface) or _same_word(word, lemma) for word in words):
+            named.add(lemma)
+            if len(named) >= limit:
+                break
+    return named
 
 
 def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comment: str, context: str,
@@ -295,8 +380,11 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     # reviewed mappings are strict FORBIDDEN lemmas: those have a known safe
     # replacement and stage 2 can enforce that the hard form disappeared.
     by_level = sorted(hard, key=lambda pair: -_lemma_level(analysis, pair))
-    hard_lemmas = {pair[0] for pair in by_level[:24]} | {pair[0] for pair in replacements}
-    forbidden = {pair[0] for pair in replacements}
+    # A word the reader named is hard by his own report, whatever the dictionary level says, and
+    # forbidding it is the only way stage 2 can enforce that the rewrite actually touched it.
+    named = _mentioned(comment, analysis) if comment.strip() else set()
+    hard_lemmas = {pair[0] for pair in by_level[:24]} | {pair[0] for pair in replacements} | named
+    forbidden = {pair[0] for pair in replacements} | named
     pairs = ", ".join(f"{pair[0]} → {value['simple_lemma']}" for pair, value in replacements.items())
     system = prompt("simplify") + f" Split sentences longer than {controls['max_sentence_words']} words."
     if selection:
@@ -310,6 +398,11 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     )
     if comment.strip():
         user += f"READER DID NOT UNDERSTAND: {comment.strip()}\nChange only what this difficulty requires.\n"
+        if named:
+            surfaces = [t["surface"] for t in _tokens(analysis) if str(t.get("lemma") or "").casefold() in named]
+            user += (f"THE READER NAMED: {', '.join(dict.fromkeys(surfaces)) or ', '.join(sorted(named))}\n"
+                     "Replace exactly this word with a simpler everyday Tatar word in the same "
+                     "grammatical form, and leave every other word of SOURCE unchanged.\n")
     if selection and context and context != text:
         # Only a selected fragment needs its surroundings; a page block is rewritten on its own.
         position = context_start if context_start is not None else context.find(text)
@@ -317,7 +410,7 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
                   if position >= 0 else context[:360])
         user += f"CONTEXT (read-only; never output it): {nearby}\n"
     user += f"SOURCE: {text}"
-    return system, user, forbidden
+    return system, user, forbidden, named
 
 
 def _fit_lines(candidate: str, source: str) -> str:
@@ -359,13 +452,30 @@ def _answer_tokens(text: str) -> int:
 
 GATE_FEEDBACK = {
     1: "Use valid Tatar words and grammatical forms.",
-    2: "Replace the supplied forbidden lemma with its suggested synonym.",
+    2: "Replace every FORBIDDEN lemma: use its suggested synonym, or the simplest everyday Tatar word with the same meaning.",
     3: "Preserve every number and every negation.",
     4: "Preserve every proper name exactly.",
     5: "Keep exactly the original meaning; do not add or remove facts.",
     6: "Return only a replacement for SOURCE, never the surrounding context.",
     7: "Use simpler words; a change of punctuation or equally difficult words is not simplification.",
 }
+
+
+def _comment_explanation(analysis: dict[str, Any], named: set[str], candidate: str, validated: bool) -> str:
+    """One Russian sentence telling the reader what his comment actually changed."""
+    tokens = _tokens(analysis)
+    word = next((t["surface"] for t in tokens if str(t.get("lemma") or "").casefold() in named), None)
+    if not validated:
+        if word:
+            return f"Простого синонима для «{word}» нет; оставили слово и дали перевод."
+        return "Упростить фрагмент не удалось; показан оригинал с подсказками."
+    if not word:
+        return "Переписали фрагмент проще по вашему комментарию."
+    before = {t["surface"].casefold() for t in tokens}
+    fresh = next((w for w in re.findall(r"[^\W\d_]+", candidate) if w.casefold() not in before), None)
+    if fresh:
+        return f"Заменили «{word}» на «{fresh}» — так проще."
+    return f"Переписали фрагмент так, чтобы «{word}» стало понятнее."
 
 
 async def adapt_text(text: str, state: dict[str, Any], comment: str = "", context: str = "", *,
@@ -387,19 +497,27 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
               "validated": False, "fail_stage": None, "glosses": glosses, "morph_hints": morph_hints,
               "knobs": controls, "reason_code": "unchanged", "engine": "none", "attempts": 0,
               "message": "Исходный текст сохранён. Подсказки помогают понять сложные слова."}
+    named: set[str] = set()
+
+    def finish(payload: dict[str, Any]) -> dict[str, Any]:
+        if comment.strip():
+            payload["comment_explanation"] = _comment_explanation(analysis, named, payload["text"],
+                                                                  payload["validated"])
+        return payload
+
     if not text.strip():
-        return result
+        return finish(result)
     if not full_morphology:
         result.update(fail_stage=1,reason_code="morphology_unavailable",
                       message="Локальный Apertium недоступен. Показан исходный фрагмент.")
-        return result
-    system, user, forbidden = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context,
+        return finish(result)
+    system, user, forbidden, named = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context,
         selection=selection,context_start=context_start)
     provider = get_provider()
 
     async def assess(candidate, engine):
         valid, stage, message = await asyncio.to_thread(validate,text,candidate,forbidden,analysis,
-            controls["lexical_threshold"],context=context,context_start=context_start)
+            controls["lexical_threshold"],context=context,context_start=context_start,targeted=named)
         if trace is not None:
             trace.append({"engine":engine,"candidate":candidate,"validated":valid,"fail_stage":stage,"message":message})
         if valid:
@@ -422,7 +540,7 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                 None if selection else controls["lexical_threshold"])
             if selection and len(_tokens(analysis)) == 1 and dictionary_candidate:
                 if (await assess(dictionary_candidate,"dictionary"))[0]:
-                    return result
+                    return finish(result)
             for attempt in range(2):
                 result["attempts"] += 1
                 candidate = await provider.complete(system,user,max_tokens=_answer_tokens(text),temperature=0.0,
@@ -450,7 +568,7 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
         result.update(reason_code=exc.code,message=exc.message)
     except TimeoutError:
         result.update(reason_code="timeout",message="Модель не успела закончить упрощение за 60 секунд. Показан исходный фрагмент.")
-    return result
+    return finish(result)
 
 
 BLOCK_CHARS = 420
@@ -516,9 +634,15 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
                                           "embeddings": getattr(settings, "embeddings_enabled", False)},
                                          ensure_ascii=False, sort_keys=True).encode()).hexdigest()
     with get_db() as conn:
+        # One validated simplification per text, level and model serves every reader; user_id stays on the row.
         cached = conn.execute("SELECT result, validated, created_at FROM adaptations WHERE doc_id = ? AND page_no = ? "
-                              "AND user_id = ? AND scope = 'page' AND knobs_hash = ? ORDER BY id DESC LIMIT 1",
-                              (doc_id, page_no, user_id, cache_key)).fetchone()
+                              "AND scope = 'page' AND knobs_hash = ? AND validated = 1 ORDER BY id DESC LIMIT 1",
+                              (doc_id, page_no, cache_key)).fetchone()
+        if cached is None:
+            # A personal row may be an unvalidated fallback: recovery for this reader only.
+            cached = conn.execute("SELECT result, validated, created_at FROM adaptations WHERE doc_id = ? AND page_no = ? "
+                                  "AND user_id = ? AND scope = 'page' AND knobs_hash = ? ORDER BY id DESC LIMIT 1",
+                                  (doc_id, page_no, user_id, cache_key)).fetchone()
     # Revisit failed online generations after a health interval, so recovery is visible.
     if cached and (cached["validated"] or effective_provider() == "mock" or time.time() - cached["created_at"] < 30):
         payload = json.loads(cached["result"])

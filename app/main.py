@@ -41,6 +41,7 @@ async def lifespan(app: FastAPI):
     from app.analyze import analyze_page
     from app.quiz import ensure_questions
     from app.quiz_jobs import QuizPreparation
+    from app.adapt_jobs import AdaptPreparation
     init_db()
     seed_demo()
     with get_db() as conn:
@@ -55,11 +56,13 @@ async def lifespan(app: FastAPI):
             logger.warning("Local semantic model unavailable; rewrites will retain the original text")
     health_task = asyncio.create_task(_llm_health_loop(), name="llm-health")
     app.state.quiz_jobs = QuizPreparation()
+    app.state.adapt_jobs = AdaptPreparation()
     app.state.llm_health_task = health_task
     try:
         yield
     finally:
         await app.state.quiz_jobs.close()
+        await app.state.adapt_jobs.close()
         health_task.cancel()
         with suppress(asyncio.CancelledError):
             await health_task
@@ -191,10 +194,18 @@ def get_session(user_id: int, doc_id: int, *, isolated: bool | None = None, rest
         return dict(conn.execute("SELECT * FROM reading_sessions WHERE id=?", (cursor.lastrowid,)).fetchone())
 
 
+# Pressing «Упростить страницу» again on one page is re-reading, not struggling: it counts once.
+ONCE_PER_PAGE_ACTIONS = {"page_simplify"}
+
+
 def with_page_help(state: dict, page_no: int, record: str | None = None) -> dict:
     """Count help requests on this page; the threshold lowers the page's hints and nudges the vocabulary rate once."""
     from app.scoring import HELP_THRESHOLD, register_struggle
     with get_db() as conn:
+        if record in ONCE_PER_PAGE_ACTIONS and conn.execute(
+                "SELECT 1 FROM help_events WHERE session_id=? AND page_no=? AND action=? LIMIT 1",
+                (state["id"],page_no,record)).fetchone():
+            record = None
         if record:
             conn.execute("INSERT INTO help_events(session_id,page_no,action,ts) VALUES(?,?,?,?)",
                          (state["id"],page_no,record,int(time.time())))
@@ -206,7 +217,7 @@ def with_page_help(state: dict, page_no: int, record: str | None = None) -> dict
     return {**state,"page_help":count,"hints_lowered":crossed}
 
 
-async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> dict:
+async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None, adapt_jobs=None) -> dict:
     from app.analyze import analyze_page
     from app.scoring import knobs
     document = accessible_document(doc_id,user)
@@ -222,6 +233,8 @@ async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> di
     # Deliver the text immediately; the browser requests adaptation independently.
     adaptation = None
     quiz_status = quiz_jobs.visit(user["id"], doc_id, page_no, document["page_count"]) if quiz_jobs is not None else "unavailable"
+    if adapt_jobs is not None:
+        adapt_jobs.visit(user["id"], doc_id, page_no, document["page_count"])
     return dict(document=document,page_no=page_no,page_count=document["page_count"],analysis=analysis,
                 state=state,knobs=knobs(state),adaptation=adaptation,quiz_status=quiz_status,
                 quiz_completed=total > 0 and answered >= total and quiz_status not in {"preparing", "deferred"})
@@ -295,7 +308,7 @@ async def reader(request: Request, doc_id: int, page: int | None = None):
     accessible_document(doc_id,user)
     state = get_session(user["id"],doc_id)
     selected_page = page if page is not None else state["last_page"]
-    payload = await page_data(doc_id,selected_page,user,request.app.state.quiz_jobs)
+    payload = await page_data(doc_id,selected_page,user,request.app.state.quiz_jobs,request.app.state.adapt_jobs)
     return render(request,"reader.html",document=payload["document"],page_no=selected_page,initial_data=payload)
 
 
@@ -315,7 +328,7 @@ def start_session(request: Request, data: SessionInput):
 
 @app.get("/api/pages/{doc_id}/{page_no}")
 async def get_page(request: Request, doc_id: int, page_no: int):
-    return await page_data(doc_id,page_no,auth.ensure_user(request),request.app.state.quiz_jobs)
+    return await page_data(doc_id,page_no,auth.ensure_user(request),request.app.state.quiz_jobs,request.app.state.adapt_jobs)
 
 
 @app.post("/api/documents")
@@ -387,6 +400,7 @@ def delete_document(request: Request, doc_id: int):
         conn.execute("DELETE FROM page_analysis WHERE doc_id=?", (doc_id,))
         conn.execute("DELETE FROM documents WHERE id=?", (doc_id,))
     request.app.state.quiz_jobs.forget_document(doc_id)
+    request.app.state.adapt_jobs.forget_document(doc_id)
     return {"deleted":True,"doc_id":doc_id}
 
 
@@ -459,7 +473,8 @@ async def simplify_page(request: Request, doc_id: int, page_no: int):
     document = accessible_document(doc_id,user)
     if not 1 <= page_no <= document["page_count"]:
         raise HTTPException(404,"Страница не найдена.")
-    return await adapt_page(doc_id,page_no,user["id"],with_page_help(get_session(user["id"],doc_id),page_no))
+    return await adapt_page(doc_id,page_no,user["id"],
+                            with_page_help(get_session(user["id"],doc_id),page_no,record="page_simplify"))
 
 
 @app.get("/api/quiz/{doc_id}/{page_no}")
@@ -482,7 +497,7 @@ async def stream_adaptation(request: Request, doc_id: int, page_no: int):
     document = accessible_document(doc_id,user)
     if not 1 <= page_no <= document["page_count"]:
         raise HTTPException(404,"Страница не найдена.")
-    state = with_page_help(get_session(user["id"],doc_id),page_no)
+    state = with_page_help(get_session(user["id"],doc_id),page_no,record="page_simplify")
 
     async def events():
         queue = asyncio.Queue()

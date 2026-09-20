@@ -259,7 +259,7 @@ def test_prompt_exposes_all_hard_lemmas_but_only_forbids_reviewed_mappings(monke
         lambda pairs, **kwargs: {("мөнәсәбәт", "n"): {"simple_lemma": "бәйләнеш"}},
     )
 
-    _, user, forbidden = adapt._prompt(text, before, controls, "", "")
+    _, user, forbidden, _named = adapt._prompt(text, before, controls, "", "")
 
     assert "HARD LEMMAS:" in user
     assert "табигать" in user
@@ -277,7 +277,7 @@ def test_prompt_still_exposes_unmapped_hard_lemmas(monkeypatch):
     controls = {"lexical_threshold": 2.0, "max_sentence_words": 14}
     monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
 
-    _, user, forbidden = adapt._prompt(text, before, controls, "", "")
+    _, user, forbidden, _named = adapt._prompt(text, before, controls, "", "")
 
     assert "HARD LEMMAS: көндәлек" in user
     assert "FORBIDDEN: none" in user
@@ -287,7 +287,7 @@ def test_prompt_still_exposes_unmapped_hard_lemmas(monkeypatch):
 def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch):
     text = "Китаплар матур."
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set(), set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
     monkeypatch.setattr(adapt.settings, "llm_provider", "mock")
     result = asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))
@@ -305,7 +305,7 @@ def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch)
 
 def _offline_page(monkeypatch):
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set(), set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
 
 
@@ -337,7 +337,8 @@ def test_partial_page_failure_returns_whole_original_with_original_offsets(datab
     text = "Китаплар матур.\n\nКитаплар матур."
     with database() as conn:
         conn.execute("UPDATE pages SET raw_text=?", (text,))
-    original_tokens = [token(level=5), token(level=5, start=17, end=25)]
+    # Two different lemmas: one gloss per lemma per block, so a repeated word would collapse.
+    original_tokens = [token(level=5), token("Матурлык", level=5, start=17, end=25)]
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, original_tokens))
     calls = 0
     async def mixed(value, *args, **kwargs):
@@ -525,7 +526,7 @@ def test_explicit_selected_word_receives_a_mapping_even_below_automatic_threshol
         assert kwargs['synonyms_only']
         return {('нәни','adj'):{'simple_lemma':'кечкенә'}}
     monkeypatch.setattr(lexicon,'simplifications',mappings)
-    _,user,forbidden=adapt._prompt('нәни',analysis('нәни',[token('нәни',pos='adj',level=3)]),
+    _,user,forbidden,_named=adapt._prompt('нәни',analysis('нәни',[token('нәни',pos='adj',level=3)]),
         {'lexical_threshold':4,'max_sentence_words':14},'', 'Бу нәни бала.',selection=True)
     assert found == [('нәни','adj')]
     assert forbidden == {'нәни'} and 'нәни → кечкенә' in user
@@ -561,3 +562,124 @@ def test_a_repeated_indefinite_ber_is_not_a_changed_number():
     assert adapt._numbers("бер авыл", tokens("бер")) == adapt._numbers("бер авыл бар, бер генә", tokens("бер", "бер"))
     assert adapt._numbers("ике", tokens("ике")) != adapt._numbers("өч", tokens("өч"))
     assert adapt._numbers("42 китап", [])[0] != adapt._numbers("43 китап", [])[0]
+
+
+def _stub_provider(monkeypatch, answers):
+    class Stub:
+        offline = False
+
+        def __init__(self):
+            self.answers = list(answers)
+
+        async def complete(self, system, user, **kwargs):
+            return self.answers.pop(0) if self.answers else ""
+
+    stub = Stub()
+    monkeypatch.setattr(adapt, "get_provider", lambda: stub)
+    return stub
+
+
+def test_a_word_named_in_a_russian_comment_becomes_hard_even_when_only_inflected(monkeypatch):
+    from app import lexicon
+
+    monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
+    text = "Кояш балкый."
+    before = analysis(text, [token("Кояш", lemma="кояш", pos="n", level=1, start=0, end=4),
+                             token("балкый", lemma="балкы", pos="v", level=4, start=5, end=11)])
+    # Threshold 5 keeps балкы below the automatic bar: only the comment can make it hard.
+    controls = {"lexical_threshold": 5.0, "max_sentence_words": 14, "level": 2.0}
+
+    _, user, forbidden, named = adapt._prompt(text, before, controls, "не понял слово балкый", "")
+
+    assert named == {"балкы"}
+    assert forbidden == {"балкы"}
+    assert "HARD LEMMAS: балкы" in user
+    assert "THE READER NAMED: балкый" in user
+
+
+def test_a_proper_name_is_never_named_by_a_comment(monkeypatch):
+    from app import lexicon
+
+    monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
+    text = "Кырлай матур."
+    before = analysis(text, [token("Кырлай", lemma="Кырлай", pos="np", level=4, start=0, end=6)])
+
+    _, _, forbidden, named = adapt._prompt(text, before, {"lexical_threshold": 5.0, "max_sentence_words": 14,
+                                                          "level": 2.0}, "не понял Кырлай", "")
+
+    assert named == set() and forbidden == set()
+
+
+def test_a_targeted_rewrite_is_accepted_when_the_named_word_is_gone(monkeypatch):
+    before = analysis("Кояш балкый.", [token("балкый", lemma="балкы", pos="v", level=4)])
+    after = analysis("Кояш яктыра.", [token("яктыра", lemma="яктыр", pos="v", level=6)])
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda t: before if "балкый" in t else after)
+    monkeypatch.setattr(adapt, "_dictionary_candidate", lambda a, *_: None)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+    args = ("Кояш балкый.", "Кояш яктыра.", {"балкы"}, None, 2.0)
+
+    assert adapt.validate(*args)[1] == 7
+    assert adapt.validate(*args, targeted={"балкы"})[:2] == (True, None)
+    # An untouched answer now fails at stage 2, before the softened simplification bar.
+    assert adapt.validate("Кояш балкый.", "Кояш балкый.", {"балкы"}, None, 2.0, targeted={"балкы"})[1] == 2
+
+
+def test_comment_explanation_names_the_replacement_and_the_kept_word(database, monkeypatch):
+    from app import lexicon
+
+    monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
+    text = "Кояш балкый."
+    before = analysis(text, [token("Кояш", lemma="кояш", pos="n", level=1, start=0, end=4),
+                             token("балкый", lemma="балкы", pos="v", level=4, start=5, end=11)])
+    after = analysis("Кояш яктыра.", [token("Кояш", lemma="кояш", pos="n", level=1, start=0, end=4),
+                                      token("яктыра", lemma="яктыр", pos="v", level=3, start=5, end=11)])
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda t: before if "балкый" in t else after)
+    monkeypatch.setattr(adapt, "_dictionary_candidate", lambda a, *_: None)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+
+    _stub_provider(monkeypatch, ["Кояш яктыра."])
+    replaced = asyncio.run(adapt.adapt_text(text, {"level": 2}, comment="не понял слово балкый"))
+
+    assert replaced["validated"] and replaced["text"] == "Кояш яктыра."
+    assert replaced["comment_explanation"] == "Заменили «балкый» на «яктыра» — так проще."
+
+    _stub_provider(monkeypatch, [text, text])
+    kept = asyncio.run(adapt.adapt_text(text, {"level": 2}, comment="не понял слово балкый"))
+
+    assert not kept["validated"]
+    assert kept["comment_explanation"] == "Простого синонима для «балкый» нет; оставили слово и дали перевод."
+
+
+def test_a_request_without_a_comment_carries_no_explanation(database, monkeypatch):
+    from app import lexicon
+
+    monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
+    text = "Кояш балкый."
+    before = analysis(text, [token("балкый", lemma="балкы", pos="v", level=4, start=5, end=11)])
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda t: before)
+    monkeypatch.setattr(adapt, "_dictionary_candidate", lambda a, *_: None)
+    _stub_provider(monkeypatch, [""])
+
+    assert "comment_explanation" not in asyncio.run(adapt.adapt_text(text, {"level": 2}))
+
+
+def test_glosses_keep_one_per_lemma_and_drop_a_machine_verb_gloss_that_is_not_a_verb(database):
+    with database() as conn:
+        conn.execute("ALTER TABLE lexicon ADD COLUMN translation_source TEXT")
+        conn.executemany("INSERT INTO lexicon(lemma,pos,level,translation_ru,translation_source) VALUES(?,?,?,?,?)", [
+            ("алкышлаш", "v", 5, "аплодисменты", "yandex-mt"),
+            ("авырай", "v", 4, "становиться тяжелым", "yandex-mt"),
+            ("китапханә", "n", 3, "библиотека", None),
+        ])
+    tokens = [token("Китапханәгә", lemma="китапханә", level=3, start=0, end=11, translation_ru="библиотека"),
+              token("Китапханәдә", lemma="китапханә", level=3, start=12, end=23, translation_ru="библиотека"),
+              token("алкышлашты", lemma="алкышлаш", pos="v", level=5, start=24, end=34,
+                    translation_ru="аплодисменты"),
+              token("авырайды", lemma="авырай", pos="v", level=4, start=35, end=43,
+                    translation_ru="становиться тяжелым")]
+
+    glosses, _ = adapt._hints(analysis("x", tokens),
+                              {"lexical_threshold": 2.0, "level": 2.0, "morph_hint_fraction": 0.0})
+
+    assert [g["lemma"] for g in glosses] == ["китапханә", "авырай"]
+    assert glosses[0]["surface"] == "Китапханәгә"

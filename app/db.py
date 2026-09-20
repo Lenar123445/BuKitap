@@ -83,6 +83,9 @@ def init_db() -> None:
                 ON quiz_answers(session_id, question_id);
             CREATE INDEX IF NOT EXISTS idx_lexicon_simple ON lexicon(simple_word_id);
             CREATE INDEX IF NOT EXISTS idx_documents_owner_created ON documents(owner_id,created_at DESC,id DESC);
+            -- One simplification per text and level serves every reader: the lookup ignores user_id.
+            CREATE INDEX IF NOT EXISTS idx_adapt_shared
+                ON adaptations(doc_id, page_no, scope, knobs_hash, validated);
         """)
         conn.execute("INSERT OR IGNORE INTO app_meta VALUES('language_data_version','0')")
         for table in ("lexicon", "simple_words", "simplify", "morph_rules"):

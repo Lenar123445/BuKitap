@@ -3336,3 +3336,40 @@ p {
 /* Poems and scans keep their line breaks; paragraphs are still split on blank lines. */
 .reading-text p, .adaptation-panel p { white-space: pre-line; }
 .adaptation-panel .btn { margin-top: .5rem; }
+
+/* Один текст в панели: когда сервер вернул исходный фрагмент, он не выделяется как упрощение. */
+.drawer-selected.is-plain {
+    color: var(--text);
+    font-size: 21px;
+}
+
+.drawer-original {
+    margin: 4px 0 12px;
+    padding-left: 12px;
+    border-left: 2px solid var(--line-strong);
+}
+
+.drawer-original-label {
+    display: block;
+    font-size: 10px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 4px;
+}
+
+.drawer-original p {
+    font-family: var(--serif);
+    font-size: 17px;
+    line-height: 1.6;
+    color: var(--text-soft);
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.drawer-comment-explanation {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text-soft);
+    margin-top: 10px;
+}

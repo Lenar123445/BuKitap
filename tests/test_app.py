@@ -72,6 +72,33 @@ def test_three_help_requests_on_a_page_lower_its_hints_and_nudge_the_vocabulary_
         assert conn.execute("SELECT COUNT(*) FROM help_events").fetchone()[0]==HELP_THRESHOLD
 
 
+def test_page_button_counts_once_per_page_but_a_second_page_counts_again(client):
+    headers=csrf(client)
+    for _ in range(2):
+        assert client.post("/api/pages/1/1/adapt",headers=headers).status_code==200
+    assert client.get("/api/pages/1/1").json()["knobs"]["page_help"]==1
+    assert client.post("/api/pages/1/2/adapt",headers=headers).status_code==200
+    with get_db() as conn:
+        rows=conn.execute("SELECT page_no,action FROM help_events ORDER BY page_no").fetchall()
+    assert [tuple(row) for row in rows]==[(1,"page_simplify"),(2,"page_simplify")]
+
+
+def test_page_button_and_word_requests_share_the_help_threshold(client):
+    from app.scoring import HELP_THRESHOLD
+    page=client.get("/api/pages/1/1").json()
+    before=page["knobs"]["level"]
+    paragraph=page["analysis"]["paragraphs"][0]
+    token=next(t for t in paragraph["tokens"] if not t.get("unknown"))
+    body={"doc_id":1,"page_no":1,"action":"morph","selection":{"start":token["start"],"end":token["end"],"text":token["surface"]},
+          "sentence":paragraph["text"],"paragraph":paragraph["text"]}
+    headers=csrf(client)
+    client.post("/api/pages/1/1/adapt",headers=headers)
+    for _ in range(HELP_THRESHOLD-1):
+        client.post("/api/selection",headers=headers,json=body)
+    after=client.get("/api/pages/1/1").json()
+    assert after["knobs"]["page_help"]==HELP_THRESHOLD and after["knobs"]["level"]==before-1
+
+
 def csrf(client,path="/"):
     html=client.get(path).text
     match=re.search(r'name="csrf-token" content="([^"]+)"',html)
