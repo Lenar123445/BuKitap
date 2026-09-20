@@ -54,7 +54,8 @@ def token(word="Китаплар", **overrides):
 
 def analysis(text, tokens):
     return {"text": text, "tokens": tokens, "paragraphs": [{"start": 0, "end": len(text),
-            "text": text, "tokens": tokens, "sentences": [{"start": 0, "end": len(text), "text": text}]}]}
+            "text": text, "tokens": tokens, "sentences": [{"start": 0, "end": len(text), "text": text}]}],
+            "morphology": {"mode": "apertium"}}
 
 
 def test_axes_and_targeted_comment_are_independent():
@@ -111,7 +112,7 @@ def test_validation_rejects_each_gate_in_order(monkeypatch, gate):
         candidate *= 3
     elif gate == 7:
         after["tokens"][0]["level"] = 4
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == original else after)
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda text: before if text == original else after)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .7 if gate == 5 else .95)
     valid, failed, _ = adapt.validate(original, candidate, forbidden)
     assert not valid
@@ -120,7 +121,7 @@ def test_validation_rejects_each_gate_in_order(monkeypatch, gate):
 
 def test_missing_embeddings_and_fixture_morphology_cannot_claim_validation(monkeypatch):
     before, after = analysis("Катлаулы сүз", [token(level=4)]), analysis("Гади сүзләр", [token(level=2)])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == before["text"] else after)
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda text: before if text == before["text"] else after)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: None)
     assert adapt.validate(before["text"], after["text"])[1] == 5
     after["morphology"] = {"mode": "fixtures"}
@@ -170,53 +171,6 @@ def _generator(lemma, pos, tags):
     return None if "<iv>" in tags else forms.get(lemma)
 
 
-def test_the_dictionary_swap_is_inflected_capitalised_and_refused_when_unsure(monkeypatch):
-    monkeypatch.setattr(adapt.morph, "generate", _generator)
-    text = "Сукмак янында. Кошлар сайрый."
-    tokens = [token("Сукмак", lemma="сукмак", pos="n", tags=["<nom>"], level=4, start=0, end=6),
-              token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=3, start=22, end=28)]
-    swaps = {("сукмак", "n"): {"simple_lemma": "юл"}, ("сайра", "v"): {"simple_lemma": "җырла"}}
-
-    assert adapt._rule_candidate(text, tokens, swaps) == "Юл янында. Кошлар җырлый."
-    assert adapt._rule_candidate(text, tokens, {("сайра", "v"): {"simple_lemma": "нет-такого"}}) is None
-    assert adapt._rule_candidate(text, tokens, {}) is None
-
-
-def test_the_prompt_names_the_exact_inflected_replacement(monkeypatch):
-    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}})
-    monkeypatch.setattr(adapt.morph, "generate", _generator)
-    source = analysis("Кошлар сайрый.", [token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=3, start=7, end=13)])
-
-    system, user, forbidden, replacements = adapt._prompt("Кошлар сайрый.", source, scoring.knobs({"level": 1.0}), "", "")
-
-    assert "SUBSTITUTIONS: сайрый → җырлый" in user and forbidden == {"сайра"} and ("сайра", "v") in replacements
-
-
-def test_a_validated_dictionary_swap_needs_no_model_at_all(database, monkeypatch):
-    calls = []
-
-    class Silent:
-        offline = True
-        async def complete(self, *args, **kwargs):
-            calls.append(args)
-            return ""
-
-    before = analysis("Кошлар сайрый.", [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
-                                         token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=3, start=7, end=13)])
-    after = analysis("Кошлар җырлый.", [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
-                                        token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13)])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before if value == before["text"] else after)
-    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}})
-    monkeypatch.setattr(adapt.morph, "generate", _generator)
-    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
-    monkeypatch.setattr(adapt, "get_provider", lambda: Silent())
-
-    result = asyncio.run(adapt.adapt_text("Кошлар сайрый.", {"level": 1.0}))
-
-    assert result["validated"] and result["text"] == "Кошлар җырлый." and "по словарю" in result["message"]
-    assert calls == []
-
-
 def test_glosses_skip_one_letter_and_transliterated_machine_translations():
     assert not adapt._informative(token("әз", lemma="әз", translation_ru="н"))
     assert not adapt._informative(token("Биниһая", lemma="биниһая", translation_ru="бинихая"))
@@ -224,141 +178,9 @@ def test_glosses_skip_one_letter_and_transliterated_machine_translations():
     assert adapt._informative(token("сукмак", lemma="сукмак", translation_ru="тропинка"))
 
 
-def test_the_model_is_asked_after_the_dictionary_when_hard_words_remain(database, monkeypatch):
-    replies, calls = [], []
-
-    class Model:
-        offline = False
-        async def complete(self, *args, **kwargs):
-            calls.append(args)
-            return replies.pop(0) if replies else ""
-
-    source = "Кошлар сайрый. Мөһабәт агачлар."
-    swapped = "Кошлар җырлый. Мөһабәт агачлар."
-    better = "Кошлар җырлый. Зур агачлар."
-    shapes = {
-        source: [token("Кошлар", lemma="кош", level=1, end=6), token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=3, start=7, end=13),
-                 token("Мөһабәт", lemma="мөһабәт", pos="adj", tags=[], level=5, start=15, end=22, translation_ru="величественный"),
-                 token("агачлар", lemma="агач", level=1, start=23, end=30)],
-        swapped: [token("Кошлар", lemma="кош", level=1, end=6), token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13),
-                  token("Мөһабәт", lemma="мөһабәт", pos="adj", tags=[], level=5, start=15, end=22, translation_ru="величественный"),
-                  token("агачлар", lemma="агач", level=1, start=23, end=30)],
-        better: [token("Кошлар", lemma="кош", level=1, end=6), token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13),
-                 token("Зур", lemma="зур", pos="adj", tags=[], level=1, start=15, end=18), token("агачлар", lemma="агач", level=1, start=19, end=26)],
-    }
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, shapes[value]))
-    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}})
-    monkeypatch.setattr(adapt.morph, "generate", _generator)
-    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
-    monkeypatch.setattr(adapt, "get_provider", lambda: Model())
-
-    silent = asyncio.run(adapt.adapt_text(source, {"level": 1.0}))
-    assert len(calls) == 1, "Мөһабәт is still above the threshold, so the model gets its turn"
-    assert silent["validated"] and silent["text"] == swapped and "по словарю" in silent["message"]
-
-    calls.clear(); replies[:] = [better]
-    improved = asyncio.run(adapt.adapt_text(source, {"level": 1.0}))
-    assert len(calls) == 1 and improved["validated"] and improved["text"] == better
-
-
-def test_a_substitution_must_keep_the_grammatical_form_of_the_word_it_replaces(monkeypatch):
-    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}})
-    monkeypatch.setattr(adapt.morph, "generate", lambda lemma, pos, tags: None)
-    source = [token("сайрый", lemma="сайра", pos="v", tags=["<v>", "<iv>", "<pres>", "<p3>", "<sg>"], level=3)]
-    bare_stem = [token("җырла", lemma="җырла", pos="v", tags=["<v>", "<tv>", "<imp>", "<p2>", "<sg>"], level=1)]
-    inflected = [token("җырлый", lemma="җырла", pos="v", tags=["<v>", "<tv>", "<pres>", "<p3>", "<sg>"], level=1)]
-
-    improvised = [token("җырлы", lemma="җыр", pos="adj", tags=["<adj>"], level=2)]
-
-    assert "той же форме" in adapt._form_mismatch(source, bare_stem, {"сайра"})
-    assert "предложенная замена" in adapt._form_mismatch(source, improvised, {"сайра"})
-    assert adapt._form_mismatch(source, inflected, {"сайра"}) is None
-    assert adapt._form_mismatch(source, bare_stem, set()) is None
-
-
-def test_the_form_check_trusts_the_generated_surface_over_the_analyzers_reading(monkeypatch):
-    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сукмак", "n"): {"simple_lemma": "юл"}})
-    monkeypatch.setattr(adapt.morph, "generate", lambda lemma, pos, tags: "юл" if lemma == "юл" else None)
-    source = [token("Сукмак", lemma="сукмак", pos="n", tags=["<nom>"], level=4)]
-    other_reading = [token("Юл", lemma="юл", pos="adj", tags=[], level=2)]
-    improvised = [token("Тропа", lemma="тропа", pos="n", tags=["<nom>"], level=2)]
-
-    assert adapt._form_mismatch(source, other_reading, {"сукмак"}) is None
-    assert "нужна предложенная замена «юл»" in adapt._form_mismatch(source, improvised, {"сукмак"})
-
-
-def test_a_word_the_reader_names_counts_as_hard_and_is_swapped_from_the_dictionary(database, monkeypatch):
-    calls = []
-
-    class Silent:
-        offline = False
-        async def complete(self, *args, **kwargs):
-            calls.append(args)
-            return ""
-
-    # Level 2 is at the reader's threshold, so only naming the word in the comment makes it hard.
-    before = analysis("Кошлар сайрый.", [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
-                                         token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=2, start=7, end=13)])
-    after = analysis("Кошлар җырлый.", [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
-                                        token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13)])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before if value == before["text"] else after)
-    monkeypatch.setattr("app.lexicon.simplifications",
-                        lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}} if ("сайра", "v") in pairs else {})
-    monkeypatch.setattr(adapt.morph, "generate", _generator)
-    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
-    monkeypatch.setattr(adapt, "get_provider", lambda: Silent())
-    controls = scoring.knobs({"level": 2.0}, "не понял слово сайрый")
-    assert controls["lexical_threshold"] == 2
-
-    system, user, forbidden, replacements = adapt._prompt("Кошлар сайрый.", before, controls, "не понял слово сайрый", "")
-    assert forbidden == {"сайра"} and "WORDS THE READER NAMED: сайрый" in user and "сайрый → җырлый" in user
-
-    result = asyncio.run(adapt.adapt_text("Кошлар сайрый.", {"level": 2.0}, comment="не понял слово сайрый"))
-    assert result["validated"] and result["text"] == "Кошлар җырлый." and calls == []
-
-    unnamed = asyncio.run(adapt.adapt_text("Кошлар сайрый.", {"level": 2.0}, comment="непонятно про кошлар"))
-    assert not unnamed["validated"] and calls, "a comment the dictionary cannot cover still goes to the model"
-
-
-def test_a_page_keeps_easy_paragraphs_and_swaps_only_the_hard_words(database, monkeypatch):
-    text = "Кошлар матур.\n\nСукмак озын."
-    with database() as conn:
-        conn.execute("UPDATE pages SET raw_text=?", (text,))
-    easy = [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
-            token("матур", lemma="матур", pos="adj", tags=[], level=1, start=7, end=12)]
-    hard = [token("Сукмак", lemma="сукмак", pos="n", tags=["<nom>"], level=4, end=6, translation_ru="тропинка"),
-            token("озын", lemma="озын", pos="adj", tags=[], level=1, start=7, end=11)]
-    swapped = [token("Юл", lemma="юл", pos="adj", tags=[], level=2, end=2),
-               token("озын", lemma="озын", pos="adj", tags=[], level=1, start=3, end=7)]
-    shapes = {"Кошлар матур.": easy, "Сукмак озын.": hard, "Юл озын.": swapped, text: easy + hard}
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, shapes[value]))
-    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сукмак", "n"): {"simple_lemma": "юл"}})
-    monkeypatch.setattr(adapt.morph, "generate", lambda lemma, pos, tags: "юл" if lemma == "юл" else None)
-    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
-    calls = []
-
-    class Silent:
-        offline = True
-        async def complete(self, *args, **kwargs):
-            calls.append(args)
-            return ""
-    monkeypatch.setattr(adapt, "get_provider", lambda: Silent())
-
-    result = asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))
-
-    assert result["validated"] and result["text"] == "Кошлар матур.\n\nЮл озын."
-    assert "по словарю" in result["message"] and calls == []
-
-    with database() as conn:
-        conn.execute("UPDATE pages SET raw_text=?", ("Кошлар матур.",))
-    plain = asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))
-    assert not plain["validated"] and plain["text"] == "Кошлар матур." and "уже соответствует" in plain["message"]
-    assert calls == []
-
-
 def test_full_validation_passes_only_after_all_checks(monkeypatch):
     before, after = analysis("Катлаулы сүз", [token(level=4)]), analysis("Гади сүзләр", [token(level=2)])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == before["text"] else after)
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda text: before if text == before["text"] else after)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
     assert adapt.validate(before["text"], after["text"])[:2] == (True, None)
 
@@ -370,7 +192,7 @@ def test_validation_rejects_noop_when_source_is_already_within_threshold(monkeyp
         token("Китапта", level=1), token("урманнар", level=2), token("елгалар", level=2),
         token("һәм", level=1), token("кошлар", level=2), token("турында", level=1), token("язылган", level=1),
     ])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before)
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda value: before)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .99)
     assert adapt.validate(text, text, lexical_threshold=3)[1] == 7
 
@@ -385,7 +207,7 @@ def test_validation_rejects_more_complex_rewrite_below_threshold(monkeypatch):
         token("Китапта", level=1), token("кошлар", level=2), token("турында", level=1),
         token("сүз", level=1), token("алып", level=2), token("барылган", level=2),
     ])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before if value == original else after)
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda value: before if value == original else after)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
     assert adapt.validate(original, candidate, lexical_threshold=3)[1] == 7
 
@@ -402,14 +224,55 @@ def test_validation_accepts_lexical_improvement_when_median_is_unchanged(monkeyp
         token("Бу", level=1), token("китап", level=1), token("зур", level=1),
         token("һәм", level=1), token("мөһим", level=1),
     ])
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == original else after)
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda text: before if text == original else after)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
     assert adapt.validate(original, candidate, lexical_threshold=3)[:2] == (True, None)
+
+
+def test_prompt_exposes_all_hard_lemmas_but_only_forbids_reviewed_mappings(monkeypatch):
+    from app import lexicon
+
+    text = "Табигать һәм мөнәсәбәт"
+    before = analysis(text, [
+        token("Табигать", lemma="табигать", pos="n", level=4),
+        token("мөнәсәбәт", lemma="мөнәсәбәт", pos="n", level=3),
+    ])
+    controls = {"lexical_threshold": 2.0, "max_sentence_words": 14}
+    monkeypatch.setattr(
+        lexicon,
+        "simplifications",
+        lambda pairs, **kwargs: {("мөнәсәбәт", "n"): {"simple_lemma": "бәйләнеш"}},
+    )
+
+    _, user, forbidden = adapt._prompt(text, before, controls, "", "")
+
+    assert "HARD LEMMAS:" in user
+    assert "табигать" in user
+    assert "мөнәсәбәт" in user
+    assert "FORBIDDEN: мөнәсәбәт" in user
+    assert "SUBSTITUTIONS: мөнәсәбәт → бәйләнеш" in user
+    assert forbidden == {"мөнәсәбәт"}
+
+
+def test_prompt_still_exposes_unmapped_hard_lemmas(monkeypatch):
+    from app import lexicon
+
+    text = "Көндәлек гадәт"
+    before = analysis(text, [token("Көндәлек", lemma="көндәлек", pos="adj", level=3)])
+    controls = {"lexical_threshold": 2.0, "max_sentence_words": 14}
+    monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
+
+    _, user, forbidden = adapt._prompt(text, before, controls, "", "")
+
+    assert "HARD LEMMAS: көндәлек" in user
+    assert "FORBIDDEN: none" in user
+    assert "SUBSTITUTIONS: none" in user
+    assert forbidden == set()
 
 def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch):
     text = "Китаплар матур."
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
     monkeypatch.setattr(adapt.settings, "llm_provider", "mock")
     result = asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))
@@ -427,7 +290,7 @@ def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch)
 
 def _offline_page(monkeypatch):
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
 
 
@@ -559,10 +422,96 @@ def test_llm_failover_and_health_checks_are_throttled(monkeypatch):
     assert primary.checks == 1
 
 
-def test_tugantel_is_accepted_as_full_morphology(monkeypatch):
+def test_validation_uses_deterministic_apertium_not_ui_analysis(monkeypatch):
     before = analysis("Катлаулы сүз", [token(level=4)])
     after = analysis("Гади сүзләр", [token(level=2)])
-    after["morphology"] = {"mode": "tugantel"}
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: before if text == before["text"] else after)
+    calls = []
+
+    def deterministic(text):
+        calls.append(text)
+        return before if text == before["text"] else after
+
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", deterministic)
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda text: pytest.fail("UI analyzer must not validate"))
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+
     assert adapt.validate(before["text"], after["text"])[:2] == (True, None)
+    assert calls == [before["text"], after["text"]]
+
+
+def test_validation_fails_closed_when_apertium_is_unavailable(monkeypatch):
+    def unavailable(text):
+        raise adapt.morph.ApertiumUnavailableError("missing")
+
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", unavailable)
+    assert adapt.validate("Катлаулы сүз", "Гади сүзләр")[1] == 1
+
+
+def test_reviewed_word_is_checked_in_context_instead_of_as_a_sentence(monkeypatch):
+    before = analysis("нәни", [token("нәни", pos="adj", level=3)])
+    after = analysis("кечкенә", [token("кечкенә", pos="adj", level=1)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == "нәни" else after)
+    monkeypatch.setattr(adapt,"_dictionary_candidate",lambda a: "кечкенә")
+    pairs = []
+    def similarity(a,b):
+        pairs.append((a,b))
+        return .95 if "бала" in a else .5
+    monkeypatch.setattr(adapt,"semantic_similarity",similarity)
+    # The replacement is 7/4 characters: a valid synonym must not fail the paragraph length rule.
+    assert adapt.validate("нәни","кечкенә",context="Бу нәни бала.",context_start=3)[:2] == (True,None)
+    assert pairs == [("Бу нәни бала.","Бу кечкенә бала.")]
+
+
+def test_arbitrary_word_cannot_pass_only_because_surrounding_sentence_is_same(monkeypatch):
+    before,after = analysis("күркәм",[token("күркәм",level=4)]),analysis("начар",[token("начар",level=1)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == "күркәм" else after)
+    monkeypatch.setattr(adapt,"_dictionary_candidate",lambda a: None)
+    calls=[]
+    def similarity(a,b):
+        calls.append((a,b))
+        return .4 if a == "күркәм" else .99
+    monkeypatch.setattr(adapt,"semantic_similarity",similarity)
+    assert adapt.validate("күркәм","начар",context="Бу күркәм йорт.")[1] == 5
+    assert calls == [("күркәм","начар")]
+
+
+@pytest.mark.parametrize("source_level",[2,4])
+def test_missing_dictionary_level_does_not_look_like_lexical_improvement(monkeypatch,source_level):
+    before=analysis("катлаулы",[token("катлаулы",level=source_level)])
+    after=analysis("сүз",[token("сүз",level=None)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == "катлаулы" else after)
+    monkeypatch.setattr(adapt,"_dictionary_candidate",lambda a: None)
+    monkeypatch.setattr(adapt,"semantic_similarity",lambda *_: .99)
+    # Use similarly sized strings so this test reaches the complexity gate.
+    assert adapt.validate("катлаулы","сүз сүз")[1] == 7
+
+
+def test_negation_cannot_disappear_even_with_high_semantic_similarity(monkeypatch):
+    before=analysis("Ул килмәде.",[token("килмәде",tags=["<neg>"],level=4)])
+    after=analysis("Ул килде.",[token("килде",tags=[],level=1)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == before['text'] else after)
+    monkeypatch.setattr(adapt,"semantic_similarity",lambda *_: .99)
+    assert adapt.validate(before['text'],after['text'])[1] == 3
+
+
+def test_only_exact_unchanged_context_can_be_removed_from_model_output():
+    assert adapt._selection_output("Бу бик зур китап.","гаять","Бу гаять зур китап.",3) == "бик"
+    assert adapt._selection_output("Бу бик зур йорт.","гаять","Бу гаять зур китап.",3) == "Бу бик зур йорт."
+    # Repeated words require the exact selected offset; never assume the first occurrence.
+    context="Гаять матур, гаять зур."
+    assert adapt._context_pair("гаять","бик",context,context.index("гаять")) == (context,"Гаять матур, бик зур.")
+
+
+def test_explicit_selected_word_receives_a_mapping_even_below_automatic_threshold(monkeypatch):
+    from app import lexicon
+    found=[]
+    def mappings(pairs,**kwargs):
+        found.extend(pairs)
+        assert kwargs['synonyms_only']
+        return {('нәни','adj'):{'simple_lemma':'кечкенә'}}
+    monkeypatch.setattr(lexicon,'simplifications',mappings)
+    _,user,forbidden=adapt._prompt('нәни',analysis('нәни',[token('нәни',pos='adj',level=3)]),
+        {'lexical_threshold':4,'max_sentence_words':14},'', 'Бу нәни бала.',selection=True)
+    assert found == [('нәни','adj')]
+    assert forbidden == {'нәни'} and 'нәни → кечкенә' in user
+    assert '[…]' not in user

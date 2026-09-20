@@ -408,7 +408,7 @@ class SelectionInput(BaseModel):
 
 @app.post("/api/selection")
 async def selection_action(request: Request, data: SelectionInput):
-    from app.analyze import analyze_page
+    from app.analyze import PARAGRAPH_RE, SENTENCE_RE
     from app.adapt import adapt_text
     from app.morph import explain
     from app.translate import selection_translation
@@ -422,11 +422,13 @@ async def selection_action(request: Request, data: SelectionInput):
     start,end = data.selection.start,data.selection.end
     if not start < end <= len(row["raw_text"]) or row["raw_text"][start:end] != data.selection.text:
         raise HTTPException(422,"Выделение изменилось. Выделите фрагмент ещё раз.")
-    analysis = await run_in_threadpool(analyze_page,data.doc_id,data.page_no)
-    paragraph = next((p for p in analysis["paragraphs"] if p["start"] <= start and p["end"] >= end),None)
-    if paragraph is None:
+    match = next((m for m in PARAGRAPH_RE.finditer(row["raw_text"])
+                  if m.start() <= start and m.start() + len(m.group().rstrip()) >= end),None)
+    if match is None:
         raise HTTPException(422,"Выделите текст внутри одного абзаца.")
-    sentences = [s["text"] for s in paragraph["sentences"] if s["end"] > start and s["start"] < end]
+    paragraph = {"text":match.group().rstrip(),"start":match.start()}
+    sentences = [s.group().strip() for s in SENTENCE_RE.finditer(paragraph["text"])
+                 if s.end()+match.start() > start and s.start()+match.start() < end]
     sentence = " ".join(sentences) or paragraph["text"]
     # Context is derived from stored boundaries, never trusted to user input.
     state = with_page_help(get_session(user["id"],data.doc_id),data.page_no,record=data.action)
@@ -435,7 +437,8 @@ async def selection_action(request: Request, data: SelectionInput):
         return {**await selection_translation(data.selection.text,sentence),**progress}
     if data.action == "morph":
         return {**await run_in_threadpool(explain,data.selection.text),**progress}
-    result = await adapt_text(data.selection.text,state,comment=data.comment,context=paragraph["text"])
+    result = await adapt_text(data.selection.text,state,comment=data.comment,context=paragraph["text"],
+                              selection=True,context_start=start-paragraph["start"])
     result.update(progress)
     import hashlib
     fingerprint = hashlib.sha256(json.dumps({"knobs":result.get("knobs"),"text":data.selection.text,

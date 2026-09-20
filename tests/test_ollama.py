@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app import adapt
-from app.llm.base import LLMRequestRejected
+from app.llm.base import LLMRequestRejected, LLMUnavailable
 from app.llm.factory import ResilientProvider
 from app.llm.ollama import OllamaProvider
 from app.llm.openai_compat import OpenAICompatProvider
@@ -115,6 +115,87 @@ def test_busy_request_is_bounded_and_cancelled_generation_releases_slot():
     asyncio.run(run())
 
 
+@pytest.mark.parametrize("reason", ["busy", "context_limit", "incomplete"])
+def test_foreground_errors_keep_their_reason_without_disabling_background_fallback(reason):
+    class RejectingPrimary:
+        async def health(self):
+            return True
+
+        async def complete(self, system, user, **options):
+            assert "raise_on_error" not in options  # Wrapper policy is not part of the model API.
+            raise LLMRequestRejected("Запрос пока нельзя выполнить.", code=reason)
+
+    async def run():
+        provider = ResilientProvider(RejectingPrimary())
+        with pytest.raises(LLMRequestRejected) as failure:
+            await provider.complete("system", "user", raise_on_error=True)
+        assert failure.value.code == reason
+        assert failure.value.message == str(failure.value)
+        assert not provider.offline
+        assert await provider.complete("system", "user") == ""
+        assert not provider.offline
+
+    asyncio.run(run())
+
+
+def test_foreground_unexpected_error_is_sanitized_and_health_failure_is_explicit():
+    class BrokenPrimary:
+        async def health(self):
+            return True
+
+        async def complete(self, *args, **kwargs):
+            raise RuntimeError("secret-token-in-provider-response")
+
+    async def run():
+        provider = ResilientProvider(BrokenPrimary())
+        with pytest.raises(LLMUnavailable) as failure:
+            await provider.complete("system", "user", raise_on_error=True)
+        assert failure.value.code == "unavailable"
+        assert "secret-token" not in str(failure.value)
+        assert provider.offline
+        with pytest.raises(LLMUnavailable) as unavailable:
+            await provider.complete("system", "user", raise_on_error=True)
+        assert unavailable.value.code == "unavailable"
+        assert await provider.complete("system", "user") == ""
+
+    asyncio.run(run())
+
+
+def test_foreground_can_wait_for_the_current_quiz_without_changing_background_timeout():
+    async def run():
+        entered, release = asyncio.Event(), asyncio.Event()
+        generation_order = []
+
+        async def handle(request):
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": [{"name": "model:latest"}]})
+            source = json.loads(request.content)["messages"][1]["content"]
+            generation_order.append(source)
+            if source == "background quiz":
+                entered.set()
+                await release.wait()
+            return httpx.Response(200, json={"done": True, "done_reason": "stop", "message": {"content": source}})
+
+        primary = OllamaProvider("http://localhost:11434", "model", transport=httpx.MockTransport(handle))
+        primary.queue_timeout = .001
+        provider = ResilientProvider(primary)
+        background = asyncio.create_task(primary.complete("system", "background quiz"))
+        try:
+            await entered.wait()
+            asyncio.get_running_loop().call_later(.02, release.set)
+            result = await provider.complete("system", "selected word", raise_on_error=True, wait_for_slot=.5)
+            assert result == "selected word"
+            assert await background == "background quiz"
+            assert generation_order == ["background quiz", "selected word"]
+            assert primary.queue_timeout == .001
+        finally:
+            release.set()
+            await background
+            await provider.aclose()
+
+    asyncio.run(run())
+
+
 def test_repeated_text_embeddings_are_cached_by_model(monkeypatch):
     batches = []
     class Encoder:
@@ -131,3 +212,46 @@ def test_repeated_text_embeddings_are_cached_by_model(monkeypatch):
     monkeypatch.setattr(adapt.settings, "embedding_model", "different-model")
     adapt.embedding_vectors(["source"])
     assert batches[-1] == ["source"]
+
+
+def test_installed_tokenizer_allows_cyrillic_input_that_byte_budget_falsely_rejected(monkeypatch):
+    from types import SimpleNamespace
+    from app.llm import ollama
+    counts=[]
+    class Tokenizer:
+        def encode(self,text,**kwargs):
+            counts.append(text)
+            return SimpleNamespace(ids=[0]*100)
+    monkeypatch.setattr(ollama,'_tokenizer',lambda path: Tokenizer())
+    source='Китап ' * 800
+    def response(request):
+        body=json.loads(request.content)
+        assert body['messages'][1]['content']==source
+        assert body['truncate'] is False
+        return httpx.Response(200,json={'done':True,'done_reason':'stop','message':{'content':'Китап'}})
+    async def run():
+        provider=OllamaProvider('http://localhost:11434','model',tokenizer_path='local',transport=httpx.MockTransport(response))
+        try:
+            assert await provider.complete('System',source)=='Китап'
+        finally:
+            await provider.aclose()
+    asyncio.run(run())
+    assert source in counts
+
+
+def test_token_budget_reserves_room_for_the_complete_answer(monkeypatch):
+    from types import SimpleNamespace
+    from app.llm import ollama
+    class Tokenizer:
+        def encode(self,text,**kwargs):
+            return SimpleNamespace(ids=[0]*4000 if text else [])
+    monkeypatch.setattr(ollama,'_tokenizer',lambda path: Tokenizer())
+    async def run():
+        provider=OllamaProvider('http://localhost:11434','model',tokenizer_path='local')
+        try:
+            with pytest.raises(LLMRequestRejected) as error:
+                await provider.complete('','long text',max_tokens=512)
+            assert error.value.code=='context_limit'
+        finally:
+            await provider.aclose()
+    asyncio.run(run())

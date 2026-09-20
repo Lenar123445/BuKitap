@@ -121,8 +121,59 @@
   }
   setInterval(refreshProviderStatus, 30000);
 
+  let shelfPageLoading = false;
+  const loadShelfPage = async (url, updateHistory = true) => {
+    if (shelfPageLoading) return;
+    const currentShelf = document.querySelector('.own-library');
+    const currentPagination = currentShelf?.querySelector('.shelf-pagination');
+    if (!currentShelf || !currentPagination) return window.location.assign(url);
+    const paginationTop = currentPagination.getBoundingClientRect().top;
+    shelfPageLoading = true;
+    currentShelf.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+      if (!response.ok) throw new Error('Shelf page request failed');
+      const nextDocument = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const nextShelf = nextDocument.querySelector('.own-library');
+      if (!nextShelf) throw new Error('Shelf was not found in the response');
+      currentShelf.replaceWith(nextShelf);
+      const nextPagination = nextShelf.querySelector('.shelf-pagination');
+      if (nextPagination) window.scrollBy(0, nextPagination.getBoundingClientRect().top - paginationTop);
+      if (updateHistory) history.pushState({ shelfPage: true }, '', url);
+    } catch {
+      window.location.assign(url);
+    } finally {
+      shelfPageLoading = false;
+      document.querySelector('.own-library')?.removeAttribute('aria-busy');
+    }
+  };
+
+  if (document.querySelector('.shelf-pagination')) {
+    history.replaceState({ ...(history.state || {}), shelfPage: true }, '', window.location.href);
+    history.scrollRestoration = 'manual';
+  }
+  document.addEventListener('click', event => {
+    const link = event.target.closest('.shelf-pagination a');
+    if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    loadShelfPage(link.href);
+  });
+  document.addEventListener('submit', event => {
+    const form = event.target.closest('.shelf-pagination form');
+    if (!form) return;
+    event.preventDefault();
+    const url = new URL(form.action, window.location.href);
+    url.search = new URLSearchParams(new FormData(form)).toString();
+    loadShelfPage(url.href);
+  });
+  window.addEventListener('popstate', event => {
+    if (event.state?.shelfPage && window.location.pathname === '/') loadShelfPage(window.location.href, false);
+  });
+
   document.querySelectorAll('[data-open-dialog]').forEach(button => button.addEventListener('click', () => openDialog(button.dataset.openDialog)));
-  document.querySelectorAll('[data-open-upload]').forEach(button => button.addEventListener('click', () => openDialog('upload-dialog')));
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-open-upload]')) openDialog('upload-dialog');
+  });
   document.querySelectorAll('[data-close-dialog]').forEach(button => button.addEventListener('click', () => button.closest('dialog')?.close()));
   document.querySelectorAll('dialog').forEach(dialog => {
     let startedOutside = false;
@@ -143,12 +194,14 @@
   });
 
   let documentToDelete;
-  document.querySelectorAll('[data-delete-doc]').forEach(button => button.addEventListener('click', () => {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-delete-doc]');
+    if (!button) return;
     documentToDelete = Number(button.dataset.deleteDoc);
     document.getElementById('delete-document-name').textContent = button.dataset.docTitle;
     document.getElementById('delete-document-error').hidden = true;
     openDialog('delete-document-dialog');
-  }));
+  });
   document.getElementById('delete-document-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     document.getElementById('delete-document-error').hidden = true;
@@ -161,14 +214,16 @@
   });
 
   let documentToOpen;
-  document.querySelectorAll('[data-read-doc]').forEach(link => link.addEventListener('click', event => {
+  document.addEventListener('click', event => {
+    const link = event.target.closest('[data-read-doc]');
+    if (!link) return;
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     documentToOpen = Number(link.dataset.readDoc);
     document.getElementById('session-document').textContent = link.dataset.docTitle;
     document.getElementById('session-error').hidden = true;
     openDialog('session-dialog');
-  }));
+  });
   document.getElementById('session-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     const button = event.submitter;

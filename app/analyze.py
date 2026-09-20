@@ -17,8 +17,7 @@ PARAGRAPH_RE = re.compile(r"\S.*?(?=\r?\n[ \t]*\r?\n|\Z)", re.DOTALL)
 SENTENCE_RE = re.compile(r"[^.!?…]+(?:[.!?…]+[\"»”']*|$)")
 
 
-def analyze_text(text: str) -> dict:
-    tokens = morph.analyze(text)
+def _build_analysis(text: str, tokens, morphology_status: dict) -> dict:
     pairs = [(token.lemma, token.pos) for token in tokens if not token.unknown]
     entries = lexicon.lookup_many(pairs)
     replacements = lexicon.simplifications(pairs)
@@ -59,8 +58,21 @@ def analyze_text(text: str) -> dict:
             "unknown_rate": sum(token.unknown for token in tokens) / len(tokens) if tokens else 0.0,
             "token_count": len(tokens), "dictionary_count": len(levels),
         },
-        "morphology": morph.status(),
+        "morphology": morphology_status,
     }
+
+
+def analyze_text(text: str) -> dict:
+    tokens = morph.analyze(text)
+    return _build_analysis(text, tokens, morph.status())
+
+
+def analyze_text_apertium(text: str) -> dict:
+    """Deterministic analysis for validation; does not change UI provider status."""
+    tokens = morph.analyze_apertium(text)
+    status = {**morph.status(), "available": True, "mode": "apertium", "last_error": None,
+              "message": "Морфологический анализ для валидации: локальный Apertium."}
+    return _build_analysis(text, tokens, status)
 
 
 def analyze_page(doc_id: int, page_no: int) -> dict:

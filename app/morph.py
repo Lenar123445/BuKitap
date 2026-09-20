@@ -52,6 +52,51 @@ def _executable() -> str | None:
     return installed or (str(local) if local.is_file() else None)
 
 
+def _generator_binary() -> Path | None:
+    """Use the generator shipped alongside the selected Tatar analyzer."""
+    analyzer = _binary()
+    if analyzer is None:
+        return None
+    generator = analyzer.with_name(analyzer.name.replace(".automorf.", ".autogen."))
+    return generator if generator != analyzer and generator.is_file() else None
+
+
+def generate_form(lemma: str, pos: str, tags: list[str], *, surface: str = "") -> str | None:
+    """Inflect one dictionary word locally, preserving the source capitalization.
+
+    Unsupported readings return ``None``. Apertium's ``#``/``@`` failure markers,
+    multiple alternatives and malformed lexical units must never become text.
+    This deliberately accepts single words only; it does not guess suffixes or
+    reinterpret analyses from a different morphology provider.
+    """
+    if (not isinstance(lemma, str) or not WORD_RE.fullmatch(lemma)
+            or not isinstance(pos, str) or not re.fullmatch(r"[a-z]+", pos)
+            or not isinstance(tags, (list, tuple))
+            or any(not isinstance(tag, str) or not re.fullmatch(r"<[a-z0-9_]+>", tag) for tag in tags)):
+        return None
+    binary = _generator_binary()
+    executable = _executable()
+    if binary is None or executable is None:
+        return None
+    try:
+        result = subprocess.run(
+            [executable, "-g", str(binary)],
+            input=f"^{lemma}<{pos}>{''.join(tags)}$",
+            capture_output=True, text=True, encoding="utf-8", timeout=5,
+            check=True, env=_process_env(),
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    generated = result.stdout.strip()
+    if not WORD_RE.fullmatch(generated):
+        return None
+    if surface.isupper():
+        return generated.upper()
+    if surface[:1].isupper():
+        return generated[:1].upper() + generated[1:]
+    return generated
+
+
 def _process_env() -> dict[str, str]:
     environment = os.environ.copy()
     library = LOCAL_RUNTIME / "usr/lib/x86_64-linux-gnu"
@@ -281,6 +326,43 @@ def _fixture_analysis(text: str) -> list[Token]:
     return tokens
 
 
+class ApertiumUnavailableError(RuntimeError):
+    """Raised when deterministic local Apertium analysis cannot be produced."""
+
+
+def analyze_apertium(text: str) -> list[Token]:
+    """Analyze with local Apertium only, without mutating global provider status.
+
+    Validation uses this path so repeated checks do not depend on the external
+    Tugan Tel response or on process-wide provider state.
+    """
+    if not text.strip():
+        return []
+
+    binary = _binary()
+    executable = _executable()
+    if not binary or not executable:
+        raise ApertiumUnavailableError("Local Apertium is unavailable")
+
+    try:
+        escaped = re.sub(r"([\\\[\]{}^$/@<>])", r"\\\1", text)
+        result = subprocess.run(
+            [executable, "-w", str(binary)],
+            input=escaped,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=True,
+            env=_process_env(),
+        )
+        if WORD_RE.search(text) and not UNIT_RE.search(result.stdout):
+            raise ValueError("Empty Apertium analysis")
+        return parse_stream(result.stdout, text)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ApertiumUnavailableError(f"Apertium:{type(exc).__name__}") from exc
+
+
 def analyze(text: str) -> list[Token]:
     global _last_error, _last_provider
 
@@ -335,58 +417,13 @@ def analyze(text: str) -> list[Token]:
     # 2. FALLBACK: local Apertium
     # ---------------------------------------------------
 
-    binary = _binary()
-    executable = _executable()
-
-    if binary and executable:
-        try:
-            escaped = re.sub(
-                r"([\\\[\]{}^$/@<>])",
-                r"\\\1",
-                text,
-            )
-
-            result = subprocess.run(
-                [
-                    executable,
-                    "-w",
-                    str(binary),
-                ],
-                input=escaped,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=15,
-                check=True,
-                env=_process_env(),
-            )
-
-            if (
-                WORD_RE.search(text)
-                and not UNIT_RE.search(result.stdout)
-            ):
-                raise ValueError(
-                    "Empty Apertium analysis"
-                )
-
-            tokens =  parse_stream(
-                result.stdout,
-                text,
-            )
-
-            _last_provider = "apertium"
-
-            return tokens
-
-        except (
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-        ) as exc:
-
-            _last_error = (
-                f"Apertium:{type(exc).__name__}"
-            )            
+    try:
+        tokens = analyze_apertium(text)
+        _last_error = None
+        _last_provider = "apertium"
+        return tokens
+    except ApertiumUnavailableError as exc:
+        _last_error = str(exc)
 
     # ---------------------------------------------------
     # 3. LAST RESORT: fixtures

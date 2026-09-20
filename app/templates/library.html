@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block head %}<style>html { scroll-behavior: auto; }</style>{% endblock %}
 {% block content %}
 <div class="page-shell library-shell">
   <section class="library-hero" aria-labelledby="hero-title">
@@ -39,7 +40,6 @@
     {% if pages|default(1) > 1 %}<nav class="shelf-pagination" aria-label="Страницы моей полки">{% if page > 1 %}<a class="btn btn-outline small-btn" rel="prev" href="/?page={{ page - 1 }}{% if genre %}&amp;genre={{ genre }}{% endif %}#own-title">← Назад</a>{% else %}<span class="btn btn-outline small-btn" aria-disabled="true">← Назад</span>{% endif %}<form action="/#own-title" method="get" class="page-jump">{% if genre %}<input type="hidden" name="genre" value="{{ genre }}">{% endif %}<label for="shelf-page">Страница</label><input id="shelf-page" name="page" type="number" inputmode="numeric" min="1" max="{{ pages }}" value="{{ page }}" required><span>из {{ pages }}</span><button class="icon-btn" type="submit" aria-label="Открыть страницу полки">↗</button></form>{% if page < pages %}<a class="btn btn-outline small-btn" rel="next" href="/?page={{ page + 1 }}{% if genre %}&amp;genre={{ genre }}{% endif %}#own-title">Далее →</a>{% else %}<span class="btn btn-outline small-btn" aria-disabled="true">Далее →</span>{% endif %}</nav>{% endif %}
   </section>
   {% endif %}
-  <section class="upload-banner"><div><h2>Уже есть что почитать?</h2><p>Добавьте PDF, фотографии страниц или просто текст.</p></div><button class="btn btn-outline" type="button" data-open-upload>Добавить свой текст <span aria-hidden="true">+</span></button></section>
 </div>
 <dialog id="upload-dialog" class="app-dialog" aria-labelledby="upload-title"><button class="dialog-close icon-btn" data-close-dialog aria-label="Закрыть">×</button><span class="eyebrow">Пополнить библиотеку</span><h2 id="upload-title">Ваша следующая история</h2>
   {% if user and not user.get('is_guest') %}

@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..config import settings
-from .base import LLMProvider, LLMRequestRejected
+from .base import LLMProvider, LLMRequestRejected, LLMUnavailable
 from .cloud import CloudProvider
 from .mock import MockProvider
 from .openai_compat import OpenAICompatProvider
@@ -64,16 +64,35 @@ class ResilientProvider:
         return not self.offline
 
     async def complete(self, system: str, user: str, *, max_tokens: int = 512, temperature: float = 0.3,
-                       json_schema: dict | None = None) -> str:
+                       json_schema: dict | None = None, raise_on_error: bool = False,
+                       wait_for_slot: float | None = None) -> str:
+        """Foreground adaptation can inspect failures; other callers retain offline fixtures.
+
+        Error state stays on this request, not a shared last_error field: a background
+        quiz and a reader's selection may fail for different reasons at the same time.
+        """
         if await self.health():
             try:
+                queue_options = ({"queue_timeout": wait_for_slot}
+                                 if wait_for_slot is not None and isinstance(self.primary, OllamaProvider) else {})
                 return await self.primary.complete(system, user, max_tokens=max_tokens, temperature=temperature,
-                                                   json_schema=json_schema)
+                                                   json_schema=json_schema, **queue_options)
             except LLMRequestRejected:
-                pass  # Busy/oversized/incomplete does not mean the server went offline.
-            except Exception:
+                if raise_on_error:
+                    raise  # Busy/oversized/incomplete does not mean the server went offline.
+            except LLMUnavailable:
                 self.offline = True
                 self.last_check = time.monotonic()
+                if raise_on_error:
+                    raise
+            except Exception as exc:
+                self.offline = True
+                self.last_check = time.monotonic()
+                if raise_on_error:
+                    # Never expose a URL, token or raw response from an unexpected provider error.
+                    raise LLMUnavailable("Модель временно недоступна.") from exc
+        elif raise_on_error:
+            raise LLMUnavailable("Модель недоступна. Показан оригинал с подсказками.")
         return await self.mock.complete(system, user, max_tokens=max_tokens, temperature=temperature,
                                         json_schema=json_schema)
 
@@ -91,6 +110,7 @@ def get_provider() -> ResilientProvider:
     key = (settings.llm_provider, settings.llm_base_url, settings.llm_model, settings.llm_timeout,
            settings.ollama_num_ctx, settings.ollama_num_thread, settings.ollama_num_gpu,
            settings.ollama_num_batch, settings.ollama_keep_alive,
+           settings.ollama_tokenizer_path,
            settings.ai_token_active, settings.ai_base_url, settings.ai_model,
            settings.ai_auth_scheme, settings.ai_timeout,
            # A fingerprint, never the token: this key is a module global and lands in tracebacks.
@@ -108,7 +128,7 @@ def get_provider() -> ResilientProvider:
             primary = OllamaProvider(settings.llm_base_url, settings.llm_model, settings.llm_timeout,
                                      num_ctx=settings.ollama_num_ctx, num_thread=settings.ollama_num_thread,
                                      num_gpu=settings.ollama_num_gpu, num_batch=settings.ollama_num_batch,
-                                     keep_alive=settings.ollama_keep_alive)
+                                     keep_alive=settings.ollama_keep_alive,tokenizer_path=settings.ollama_tokenizer_path)
         elif settings.llm_provider in ("openai_compat", "openai", "llama"):
             try:
                 primary = OpenAICompatProvider(settings.llm_base_url, settings.llm_model, settings.llm_timeout)
