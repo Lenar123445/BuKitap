@@ -57,6 +57,8 @@ class Settings:
     tugantel_morph_timeout: float = float(os.getenv("TUGANTEL_MORPH_TIMEOUT", "5"))
     tesseract_lang: str = os.getenv("TESSERACT_LANG", "tat_cyrl")
     max_upload_mb: int = int(os.getenv("MAX_UPLOAD_MB", "20"))
+    # A source page longer than this is split into balanced parts; a page is what the model rewrites in one go.
+    page_words: int = int(os.getenv("PAGE_WORDS", "150"))
     embeddings_enabled: bool = os.getenv("EMBEDDINGS_ENABLED", "false").lower() == "true"
     # Where scripts/setup_embeddings.py puts the weights. A hub id would need a populated
     # huggingface cache, because inference loads with local_files_only and fails silently without it.
@@ -70,6 +72,8 @@ class Settings:
     ai_timeout: float = field(default_factory=lambda: float(os.getenv("AI_TIMEOUT", "60")))
     # Route the cloud model through HTTPS_PROXY from the environment (OpenRouter geo-blocks some regions).
     ai_trust_proxy: bool = field(default_factory=lambda: os.getenv("AI_TRUST_PROXY", "false").lower() == "true")
+    # OpenRouter picks the cheapest endpoint by default; "latency" or "throughput" picks the fastest. Empty = default.
+    ai_provider_sort: str = field(default_factory=lambda: os.getenv("AI_PROVIDER_SORT", "latency").strip())
 
 
 settings = Settings()

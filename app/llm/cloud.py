@@ -17,6 +17,9 @@ from .base import LLMRequestRejected, LLMUnavailable
 logger = logging.getLogger("kitapbu")
 
 SCHEMA_STRICT, SCHEMA_OBJECT, SCHEMA_NONE = 0, 1, 2
+# OpenRouter's own enum for picking among a model's endpoints. An unknown value is worse than none:
+# the service may reject every request with a 400 that health() never sees, or ignore it silently.
+PROVIDER_SORTS = ("price", "throughput", "latency")
 UNSUPPORTED_BY_STRICT_SCHEMA = ("minItems", "maxItems", "uniqueItems", "contains", "minContains", "maxContains")
 
 
@@ -63,11 +66,21 @@ def _strict_schema(schema: dict) -> dict:
 
 class CloudProvider:
     def __init__(self, base_url: str, model: str, token: str, timeout: float = 60, *,
-                 auth_scheme: str = "Bearer", trust_env: bool = False, transport=None):
+                 auth_scheme: str = "Bearer", trust_env: bool = False, transport=None, provider_sort: str = ""):
         self.base_url = base_url.rstrip("/")
         parsed = urlsplit(self.base_url)
         if parsed.scheme != "https" or not parsed.hostname:
             raise ValueError("AI_BASE_URL должен быть https-адресом внешнего сервиса")
+        # OpenRouter routes to the cheapest of ~25 endpoints unless told otherwise; measured on
+        # deepseek-v4-flash, "latency" turned a 12.7 s median paragraph into 3.0 s. The field is
+        # OpenRouter's own, so other OpenAI-compatible services never see it.
+        host = parsed.hostname.lower()
+        sort = (provider_sort or "").strip().lower()
+        if sort and sort not in PROVIDER_SORTS:
+            logger.warning("AI_PROVIDER_SORT=%r is not one of %s; the endpoint is left to the service",
+                           provider_sort, ", ".join(PROVIDER_SORTS))
+            sort = ""
+        self._provider_sort = sort if host == "openrouter.ai" or host.endswith(".openrouter.ai") else ""
         if not token:
             raise ValueError("AI_API_TOKEN пуст: облачный режим не включается")
         if not model:
@@ -107,6 +120,8 @@ class CloudProvider:
             # OpenRouter does not expose it for Gemini 2.5 and reads the reasoning object.
             body["reasoning_effort"] = "none"
             body["reasoning"] = {"enabled": False}
+        if self._provider_sort:
+            body["provider"] = {"sort": self._provider_sort}
         if json_schema is not None and self._schema_level == SCHEMA_STRICT:
             body["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "answer", "strict": True, "schema": _strict_schema(json_schema)}}
@@ -118,16 +133,15 @@ class CloudProvider:
         """Drop one optional feature after a 400. False when nothing is left to drop.
 
         A model that mandates reasoning says so ("Reasoning is mandatory for this endpoint"),
-        so the usual case needs no guessing and the schema survives.
+        and only that complaint may switch reasoning back on: a hybrid model such as DeepSeek
+        thinks by default and spends the whole max_tokens on it, so an unrelated 400 must not
+        cost the switch for the rest of the process.
         """
         if self._reasoning_off and "reasoning" in _error_message(response):
             self._reasoning_off = False
             return True
         if json_schema is not None and self._schema_level < SCHEMA_NONE:
             self._schema_level += 1
-            return True
-        if self._reasoning_off:
-            self._reasoning_off = False
             return True
         return False
 
@@ -153,8 +167,8 @@ class CloudProvider:
         if self._unusable:
             raise LLMUnavailable("Внешняя модель недоступна")
         async with self._slot:
-            # Three features can be refused one at a time, so four attempts is the ceiling.
-            # A 400 is not billed, and the narrowing is remembered for the rest of the process.
+            # The reasoning switch and two schema rungs can be refused one at a time, so four
+            # attempts is the ceiling. A 400 is not billed, and the narrowing is remembered.
             for attempt in range(4):
                 body = self._body(system, user, max_tokens, temperature, json_schema)
                 try:

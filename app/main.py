@@ -342,7 +342,7 @@ async def get_page(request: Request, doc_id: int, page_no: int):
 
 @app.post("/api/documents")
 async def upload_document(request: Request):
-    from app.ingest import MAX_TEXT_CHARS, extract_pages
+    from app.ingest import MAX_BOOK_PAGES, MAX_TEXT_CHARS, extract_pages
     auth.check_csrf(request)
     user = auth.ensure_user(request)
     form = await request.form(max_files=30,max_fields=8,max_part_size=settings.max_upload_mb * 1024 * 1024)
@@ -377,8 +377,8 @@ async def upload_document(request: Request):
             if text_size > MAX_TEXT_CHARS:
                 raise HTTPException(422,"Слишком много текста. Максимум — 300 000 символов на документ.")
             pages.extend(extracted)
-            if len(pages) > 100:
-                raise HTTPException(422,"За один раз можно загрузить до 100 страниц.")
+            if len(pages) > MAX_BOOK_PAGES:
+                raise HTTPException(422,f"За один раз можно загрузить до {MAX_BOOK_PAGES} страниц.")
             title = title or Path(file.filename).stem[:160]
             suffix = Path(file.filename).suffix.lower()
             source_type = "pdf" if suffix == ".pdf" else ("text" if suffix == ".txt" else "image")
@@ -388,8 +388,8 @@ async def upload_document(request: Request):
         await form.close()
     if not pages:
         raise HTTPException(422,"Выберите файл или вставьте текст.")
-    if len(pages) > 100:
-        raise HTTPException(422,"За один раз можно загрузить до 100 страниц.")
+    if len(pages) > MAX_BOOK_PAGES:
+        raise HTTPException(422,f"За один раз можно загрузить до {MAX_BOOK_PAGES} страниц.")
     now = int(time.time())
     with get_db() as conn:
         cursor = conn.execute("""INSERT INTO documents(owner_id,title,source_type,page_count,created_at,genre)

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +14,8 @@ from pathlib import Path
 from app.config import settings
 
 MAX_PAGES = 80
+# Source pages longer than PAGE_WORDS are split, so a 300 000-character text may end as ~300 reader pages.
+MAX_BOOK_PAGES = 300
 MAX_TEXT_CHARS = 300_000
 MAX_PAGE_CHARS = 40_000
 MAX_IMAGE_PIXELS = 24_000_000
@@ -95,20 +99,57 @@ def _text_pages(content: bytes) -> list[str]:
         raise ValueError("Файл не похож на обычный текст UTF-8.")
     if len(text) > MAX_TEXT_CHARS:
         raise ValueError("Слишком большой текст. Максимум — 300 000 символов.")
-    pages = []
-    for page in text.split("\f"):
-        page = page.strip()
-        while len(page) > 6000:
-            split = page.rfind("\n\n", 2000, 6000)
-            if split < 0:
-                split = page.rfind(" ", 2000, 6000)
-            if split < 0:
-                split = 6000
-            pages.append(page[:split].strip())
-            page = page[split:].strip()
-        if page:
-            pages.append(page)
+    pages = [page.strip() for page in text.split("\f") if page.strip()]
+    if len(pages) > MAX_PAGES:
+        raise ValueError(f"Максимум — {MAX_PAGES} страниц в одном документе.")
     return pages
+
+
+_WORD = re.compile(r"\S+")
+_SENTENCE_END = re.compile(r"[.!?…][»”\"')\]]*$")
+_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+
+
+def _boundary_rank(word: str, gap: str) -> int:
+    """Lower is a better place to end a page: paragraph, sentence at a line end, sentence, line, space."""
+    sentence = bool(_SENTENCE_END.search(word))
+    if _BLANK_LINE.search(gap):
+        return 0
+    if "\n" in gap:
+        return 1 if sentence else 3
+    return 2 if sentence else 4
+
+
+def split_page(text: str, cap: int) -> list[str]:
+    """Split one source page into balanced parts of at most `cap` words, cutting where the text already pauses.
+
+    A page is the unit the reader sees and the model rewrites in one go, so a shorter page is a faster one.
+    `cap` below 1 disables splitting.
+    """
+    words = list(_WORD.finditer(text))
+    if cap < 1 or len(words) <= cap:
+        return [text]
+    parts, start, first = [], words[0].start(), 0
+    while len(words) - first > cap:
+        remaining = len(words) - first
+        target = math.ceil(remaining / math.ceil(remaining / cap))
+        best = None
+        for count in range(max(1, target - target // 4), min(cap, target + target // 4) + 1):
+            last = words[first + count - 1]
+            rank = _boundary_rank(last.group(), text[last.end():words[first + count].start()])
+            if best is None or (rank, abs(count - target)) < best[0]:
+                best = ((rank, abs(count - target)), count)
+        count = best[1]
+        parts.append(text[start:words[first + count - 1].end()])
+        first += count
+        start = words[first].start()
+    parts.append(text[start:].rstrip())
+    return parts
+
+
+def _repaginate(pages: list[str]) -> list[str]:
+    cap = int(getattr(settings, "page_words", 150))
+    return [part for page in pages for part in split_page(page, cap)]
 
 
 def _pdf_pages(content: bytes, provider=None) -> list[str]:
@@ -176,8 +217,9 @@ def extract_pages(filename: str, content: bytes, ocr_provider=None) -> list[str]
         raise ValueError("Поддерживаются PDF, TXT и изображения JPG, PNG, WebP, TIFF или BMP.")
     if not pages or not any(page.strip() for page in pages):
         raise ValueError("В файле не найден текст. Для скана попробуйте более чёткое фото страницы.")
-    if len(pages) > MAX_PAGES:
-        raise ValueError(f"Максимум — {MAX_PAGES} страниц в одном документе.")
+    pages = _repaginate(pages)
+    if len(pages) > MAX_BOOK_PAGES:
+        raise ValueError(f"Слишком длинный текст: больше {MAX_BOOK_PAGES} страниц. Разделите документ на несколько файлов.")
     if any(len(page) > MAX_PAGE_CHARS for page in pages) or sum(map(len, pages)) > MAX_TEXT_CHARS:
         raise ValueError("Слишком много текста. Разделите документ на несколько файлов.")
     return pages

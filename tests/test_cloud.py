@@ -185,7 +185,8 @@ def test_an_invalid_key_marks_the_reader_offline_but_a_rejected_request_does_not
     assert offline is True and calls.count("/v1/chat/completions") == 1
 
     online, calls = asyncio.run(run(400))
-    assert online is False and calls.count("/v1/chat/completions") == 2
+    # A 400 that names neither the key nor reasoning is final: nothing is narrowed, so no second attempt.
+    assert online is False and calls.count("/v1/chat/completions") == 1
 
 
 def test_a_strict_schema_drops_count_keywords_and_steps_down_when_refused():
@@ -329,9 +330,88 @@ def test_an_exhausted_ladder_is_a_rejected_request_not_an_outage():
             await provider.aclose()
 
     asyncio.run(run())
-    # Strict schema → json_object → no schema → no reasoning switch: every rung really goes out.
-    assert len(bodies) == 4
-    assert "response_format" not in bodies[3] and "reasoning" not in bodies[3]
+    # Strict schema → json_object → no schema. The reasoning switch is not a rung: thinking would refill max_tokens.
+    assert len(bodies) == 3
+    assert "response_format" not in bodies[2] and bodies[2]["reasoning"] == {"enabled": False}
+
+
+def test_a_400_without_a_reasoning_complaint_never_switches_thinking_on():
+    """deepseek-v4-flash thinks by default and spent 254 of 300 max_tokens on it, answering nothing
+    (measured through OpenRouter). An unrelated 400 must not trade the switch away for the whole process."""
+    bodies = []
+
+    def handle(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(400, json={"error": {"message": "unsupported"}})
+
+    async def run():
+        provider = cloud(handle)
+        try:
+            with pytest.raises(LLMRequestRejected):
+                await provider.complete("s", "u")
+            assert provider._reasoning_off is True and provider.unusable is None
+        finally:
+            await provider.aclose()
+
+    asyncio.run(run())
+    assert len(bodies) == 1 and bodies[0]["reasoning"] == {"enabled": False}
+
+
+def test_openrouter_is_asked_for_its_fastest_endpoint_and_other_services_never_see_the_field():
+    bodies = []
+
+    def handle(request):
+        bodies.append(json.loads(request.content))
+        return answer()
+
+    async def run():
+        for base_url, sort in [("https://openrouter.ai/api/v1", "latency"), ("https://service.example/v1", "latency"),
+                               ("https://openrouter.ai/api/v1", "")]:
+            provider = CloudProvider(base_url, "test-model", TOKEN, transport=httpx.MockTransport(handle), provider_sort=sort)
+            try:
+                assert await provider.complete("s", "u") == "Китап"
+            finally:
+                await provider.aclose()
+
+    asyncio.run(run())
+    assert [body.get("provider") for body in bodies] == [{"sort": "latency"}, None, None]
+
+
+def test_a_misspelled_endpoint_sort_is_dropped_with_a_warning_instead_of_reaching_the_service(caplog):
+    """An unknown value would make OpenRouter answer 400 to every generation while health() stays green."""
+    bodies = []
+
+    def handle(request):
+        bodies.append(json.loads(request.content))
+        return answer()
+
+    async def run():
+        for sort in ["latencly", "Latency", " LATENCY ", "price"]:
+            provider = CloudProvider("https://openrouter.ai/api/v1", "test-model", TOKEN,
+                                     transport=httpx.MockTransport(handle), provider_sort=sort)
+            try:
+                assert await provider.complete("s", "u") == "Китап"
+            finally:
+                await provider.aclose()
+
+    with caplog.at_level(logging.WARNING, logger="kitapbu"):
+        asyncio.run(run())
+    assert [body.get("provider") for body in bodies] == [
+        None, {"sort": "latency"}, {"sort": "latency"}, {"sort": "price"}]
+    assert sum("AI_PROVIDER_SORT" in record.message for record in caplog.records) == 1
+
+
+def test_the_factory_hands_the_configured_endpoint_sort_to_the_cloud_provider(monkeypatch):
+    monkeypatch.setattr(settings, "ai_token_active", True)
+    monkeypatch.setattr(settings, "ai_api_token", TOKEN)
+    monkeypatch.setattr(settings, "ai_base_url", "https://openrouter.ai/api/v1")
+    monkeypatch.setattr(settings, "ai_provider_sort", "throughput")
+    factory._provider = None
+    factory._provider_key = None
+    try:
+        assert factory.get_provider().primary._provider_sort == "throughput"
+    finally:
+        asyncio.run(factory.close_provider())
 
 
 def test_a_configured_cloud_that_is_offline_still_warns_that_text_may_leave(monkeypatch):

@@ -112,7 +112,7 @@ def get_provider() -> ResilientProvider:
            settings.ollama_num_batch, settings.ollama_keep_alive,
            settings.ollama_tokenizer_path,
            settings.ai_token_active, settings.ai_base_url, settings.ai_model,
-           settings.ai_auth_scheme, settings.ai_timeout,
+           settings.ai_auth_scheme, settings.ai_timeout, settings.ai_provider_sort,
            # A fingerprint, never the token: this key is a module global and lands in tracebacks.
            hashlib.sha256(settings.ai_api_token.encode()).hexdigest()[:12])
     if _provider is None or key != _provider_key:
@@ -121,7 +121,7 @@ def get_provider() -> ResilientProvider:
             try:
                 primary = CloudProvider(settings.ai_base_url, settings.ai_model, settings.ai_api_token,
                                         settings.ai_timeout, auth_scheme=settings.ai_auth_scheme,
-                                        trust_env=settings.ai_trust_proxy)
+                                        trust_env=settings.ai_trust_proxy, provider_sort=settings.ai_provider_sort)
             except ValueError as exc:
                 logger.warning("Cloud model is enabled but unusable, staying offline: %s", exc)
         elif settings.llm_provider == "ollama":
