@@ -13,7 +13,7 @@ import time
 import threading
 from typing import Any
 
-from . import analyze
+from . import analyze, morph
 from .config import settings
 from .db import get_db, language_revision
 from .llm.factory import ai_host, effective_model, effective_provider, get_provider
@@ -106,6 +106,50 @@ def _difficulty_excess(tokens: list[dict[str, Any]], threshold: float) -> float:
     return total
 
 
+VALENCY_TAGS = {"<tv>", "<iv>"}
+
+
+def _form_mismatch(source_tokens: list[dict[str, Any]], output_tokens: list[dict[str, Any]],
+                   forbidden: set[str], candidate: str = "") -> str | None:
+    """A substitution must carry the grammar of the word it replaces: сайрый → җырлый, not a bare җырла.
+
+    The generated form settles it when the generator knows the word; otherwise the analyzer's tags do,
+    minus valency, because the analyzer may pick another reading of the same lemma (юл<adj> for «Юл»).
+    """
+    from .lexicon import simplifications
+
+    wanted = {f.casefold() for f in forbidden}
+    hard = [(t["lemma"], t["pos"]) for t in source_tokens if t.get("lemma") and t["lemma"].casefold() in wanted]
+    if not hard:
+        return None
+    replacements = simplifications(hard)
+    surfaces = {t["surface"].casefold() for t in output_tokens}
+    by_lemma: dict[str, list[dict[str, Any]]] = {}
+    for token in output_tokens:
+        if token.get("lemma"):
+            by_lemma.setdefault(token["lemma"].casefold(), []).append(token)
+    for token in source_tokens:
+        value = replacements.get((token.get("lemma"), token.get("pos")))
+        if not value:
+            continue
+        simple = value["simple_lemma"]
+        expected = _inflected(simple, token.get("pos"), token.get("tags", []))
+        if expected and expected.casefold() in surfaces:
+            continue
+        if " " in simple and simple.casefold() in candidate.casefold():
+            continue
+        form = set(token.get("tags", [])) - VALENCY_TAGS
+        grammar = " ".join(token.get("tags", [])) or "словарная форма"
+        used = by_lemma.get(simple.casefold(), [])
+        if not used:
+            # The hard word is gone but its sanctioned replacement is not there: the model improvised
+            # («җырлы» for «сайрый»), and only supplied substitutions are allowed.
+            return f"Вместо «{token['surface']}» нужна предложенная замена «{expected or simple}» в той же форме ({grammar})."
+        if not any(set(t.get("tags", [])) - VALENCY_TAGS == form for t in used):
+            return f"Замена «{simple}» должна стоять в той же форме, что «{token['surface']}» ({grammar})."
+    return None
+
+
 def validate(original: str, candidate: str, forbidden: set[str] | None = None,
              original_analysis: dict[str, Any] | None = None,
              lexical_threshold: float = 3.0) -> tuple[bool, int | None, str]:
@@ -120,6 +164,9 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     output_lemmas = {t.get("lemma", "").casefold() for t in output_tokens if t.get("lemma")}
     if output_lemmas.intersection(lemma.casefold() for lemma in (forbidden or set())):
         return False, 2, "Сложные слова остались в предложенном варианте."
+    mismatch = _form_mismatch(source_tokens, output_tokens, forbidden or set(), candidate)
+    if mismatch:
+        return False, 2, mismatch
     if _numbers(original, source_tokens) != _numbers(candidate, output_tokens):
         return False, 3, "В предложенном варианте изменились числа."
     def names(tokens):
@@ -199,18 +246,85 @@ def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dic
     return glosses, hints
 
 
+def _inflected(simple_lemma: str, pos: str | None, tags: list[str]) -> str | None:
+    """Inflect the replacement like the word it stands for; a verb may differ in valency (сайра<iv>, җырла<tv>)."""
+    if not pos or " " in simple_lemma:
+        return None
+    core = [tag for tag in tags if tag not in VALENCY_TAGS]
+    valency = [tag for tag in tags if tag in VALENCY_TAGS]
+    swapped = ["<tv>" if tag == "<iv>" else "<iv>" for tag in valency]
+    for attempt in dict.fromkeys((tuple(tags), tuple(swapped + core), tuple(core))):
+        form = morph.generate(simple_lemma, pos, list(attempt))
+        if form:
+            return form
+    return None
+
+
+def _rule_candidate(text: str, tokens: list[dict[str, Any]], replacements: dict) -> str | None:
+    """The dictionary swap itself, inflected by the generator, before any model is asked.
+
+    None as soon as one swap cannot be built with certainty; the model then gets its turn.
+    """
+    pieces, cursor, swapped = [], 0, False
+    for token in sorted(tokens, key=lambda t: t["start"]):
+        value = replacements.get((token.get("lemma"), token.get("pos")))
+        if not value or token["start"] < cursor:
+            continue
+        form = _inflected(value["simple_lemma"], token.get("pos"), token.get("tags", []))
+        if not form:
+            return None
+        if token["surface"][:1].isupper():
+            form = form[:1].upper() + form[1:]
+        pieces.extend((text[cursor:token["start"]], form))
+        cursor, swapped = token["end"], True
+    if not swapped:
+        return None
+    pieces.append(text[cursor:])
+    return "".join(pieces)
+
+
+def _mentioned(tokens: list[dict[str, Any]], comment: str) -> set[tuple[str, str]]:
+    """The words a reader names in a comment count as hard whatever their level («не понял сайрый»)."""
+    words = {w.casefold() for w in re.findall(r"\w+", comment)}
+    if not words:
+        return set()
+    return {(t["lemma"], t["pos"]) for t in tokens if t.get("lemma") and t.get("pos")
+            and (t["surface"].casefold() in words or t["lemma"].casefold() in words)}
+
+
 def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comment: str, context: str):
     from .lexicon import simplifications
 
-    hard = {(t["lemma"], t["pos"]) for t in _tokens(analysis)
+    tokens = _tokens(analysis)
+    hard = {(t["lemma"], t["pos"]) for t in tokens
             if t.get("lemma") and t.get("pos") and float(t.get("level") or 6) > controls["lexical_threshold"]}
+    named = _mentioned(tokens, comment)
+    hard |= named
     replacements = simplifications(list(hard)) if hard else {}
     forbidden = {pair[0] for pair in replacements}
-    pairs = ", ".join(f"{pair[0]} → {value['simple_lemma']}" for pair, value in replacements.items())
+    # The model gets the exact word to write, inflected by the generator: from "сайра → җырла" a weak
+    # model produced a bare stem («җырла») and then a different word («җырлы»).
+    first_token: dict[tuple, dict[str, Any]] = {}
+    for token in tokens:
+        if token.get("lemma"):
+            first_token.setdefault((token["lemma"], token.get("pos")), token)
+    lines = []
+    for pair, value in replacements.items():
+        token = first_token.get(pair)
+        form = _inflected(value["simple_lemma"], pair[1], token.get("tags", [])) if token else None
+        if form:
+            lines.append(f"{token['surface']} → {form}")
+        else:
+            lines.append(f"{pair[0]} → {value['simple_lemma']} (in the text as «{token['surface'] if token else pair[0]}»: "
+                         f"give the replacement the same grammatical form)")
+    pairs = "; ".join(lines)
     system = prompt("simplify") + f" Split sentences longer than {controls['max_sentence_words']} words."
     user = f"FORBIDDEN: {', '.join(sorted(forbidden)) or 'none'}\nSUBSTITUTIONS: {pairs or 'none'}\n"
     if comment.strip():
         user += f"READER DID NOT UNDERSTAND: {comment.strip()}\nChange only what this difficulty requires.\n"
+        surfaces = sorted({t["surface"] for t in tokens if (t.get("lemma"), t.get("pos")) in named})
+        if surfaces:
+            user += f"WORDS THE READER NAMED: {', '.join(surfaces)} — each of them must be replaced by a simpler word.\n"
     if context and context != text:
         # Only nearby context, without sending the same paragraph twice.
         position = context.find(text)
@@ -219,10 +333,19 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
                   if position >= 0 else context[:360])
         user += f"CONTEXT (excerpt; do not include it in the answer): {nearby}\n"
     user += f"SOURCE: {text}"
-    return system, user, forbidden
+    return system, user, forbidden, replacements
 
 
-async def adapt_text(text: str, state: dict[str, Any], comment: str = "", context: str = "") -> dict[str, Any]:
+async def _accept(result: dict[str, Any], candidate: str, controls: dict[str, Any], message: str) -> None:
+    # Assemble rewritten offsets before marking the result validated.
+    updated = await asyncio.to_thread(analyze.analyze_text, candidate)
+    rewritten_glosses, rewritten_hints = await asyncio.to_thread(_hints, updated, controls)
+    result.update(text=candidate, mode=controls["mode"], validated=True, fail_stage=None,
+                  message=message, glosses=rewritten_glosses, morph_hints=rewritten_hints)
+
+
+async def adapt_text(text: str, state: dict[str, Any], comment: str = "", context: str = "",
+                     skip_easy: bool = False) -> dict[str, Any]:
     controls = knobs(state, comment)
     analysis = await asyncio.to_thread(analyze.analyze_text, text)
     glosses, morph_hints = await asyncio.to_thread(_hints, analysis, controls)
@@ -231,7 +354,25 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
               "knobs": controls, "message": "Исходный текст сохранён. Подсказки помогают понять сложные слова."}
     if not text.strip():
         return result
-    system, user, forbidden = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context)
+    if skip_easy and not comment.strip() and _difficulty_excess(_tokens(analysis), controls["lexical_threshold"]) == 0:
+        # Nothing above the reader's threshold: on a page this paragraph is already adapted, and
+        # asking a model to change it would only trip check 7 and drop the whole page to the original.
+        result.update(validated=True, mode=controls["mode"], unchanged=True,
+                      message="Абзац уже соответствует уровню читателя — оставлен без изменений.")
+        return result
+    parts = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context)
+    system, user, forbidden = parts[:3]
+    replacements = parts[3] if len(parts) > 3 else {}
+    # Dictionary first: the sanctioned swaps, inflected by the generator, cost nothing and cannot
+    # invent words. The model is asked only when that is not enough or cannot be built safely.
+    named = _mentioned(_tokens(analysis), comment)
+    if replacements and (not comment.strip() or (named and named <= set(replacements))):
+        swapped = await asyncio.to_thread(_rule_candidate, text, _tokens(analysis), replacements)
+        if swapped:
+            valid, _, _ = await asyncio.to_thread(validate, text, swapped, forbidden, analysis, controls["lexical_threshold"])
+            if valid:
+                await _accept(result, swapped, controls, "Слова заменены по словарю; смысл и факты сохранены.")
+                return result
     provider = get_provider()
     try:
         # A single selection must also return before the browser's 90-second timeout.
@@ -246,11 +387,7 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                     validate, text, candidate, forbidden, analysis, controls["lexical_threshold"]
                 )
                 if valid:
-                    # Assemble rewritten offsets before marking the result validated.
-                    updated = await asyncio.to_thread(analyze.analyze_text, candidate)
-                    rewritten_glosses, rewritten_hints = await asyncio.to_thread(_hints, updated, controls)
-                    result.update(text=candidate, mode=controls["mode"], validated=True, fail_stage=None,
-                                  message=message, glosses=rewritten_glosses, morph_hints=rewritten_hints)
+                    await _accept(result, candidate, controls, message)
                     break
                 result.update(fail_stage=stage, message=message)
                 if stage == 5 and not await asyncio.to_thread(semantic_available):
@@ -270,7 +407,7 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
         raise ValueError("Страница не найдена")
     text = row["raw_text"] or ""
     controls = knobs(state, comment)
-    cache_key = hashlib.sha256(json.dumps({"version": 5, "prompts": prompt_revision(),
+    cache_key = hashlib.sha256(json.dumps({"version": 8, "prompts": prompt_revision(),
                                           "text": text, "context": text, "comment": comment,
                                           "language_revision": language_revision(),
                                           "knobs": controls, "provider": effective_provider(),
@@ -302,7 +439,7 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
                     await on_progress({"type":"progress","paragraph":index,"total":len(paragraphs)})
                 pieces.append(text[cursor:match.start()])
                 offset = sum(map(len, pieces))
-                result = await adapt_text(match.group(), state, comment, context=text)
+                result = await adapt_text(match.group(), state, comment, context=text, skip_easy=True)
                 if on_progress and result["validated"]:
                     await on_progress({"type":"paragraph","paragraph":index,"total":len(paragraphs),"text":result["text"]})
                 pieces.append(result["text"])
@@ -318,17 +455,25 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
     except TimeoutError:
         timed_out = True
     pieces.append(text[cursor:])
-    all_valid = not timed_out and bool(results) and all(r["validated"] for r in results)
+    every_valid = not timed_out and bool(results) and all(r["validated"] for r in results)
+    changed = [r for r in results if r["validated"] and not r.get("unchanged")]
+    all_valid = every_valid and bool(changed)
+    if timed_out:
+        message = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
+    elif all_valid:
+        message = ("Сложные слова заменены по словарю; смысл и факты сохранены."
+                   if all("по словарю" in r.get("message", "") for r in changed) else "Текст упрощён с сохранением смысла.")
+    elif every_valid:
+        message = "Страница уже соответствует вашему уровню — текст оставлен без изменений."
+    else:
+        message = next((r.get("message") for r in results if not r["validated"] and r.get("message")),
+                       "Показан оригинал с подсказками: упрощение не прошло проверку.")
     result = {"original": text, "text": "".join(pieces) if all_valid else text, "validated": all_valid,
               "mode": controls["mode"] if all_valid else "gloss", "request_mode": controls["mode"],
               "fail_stage": next((r["fail_stage"] for r in results if r["fail_stage"] is not None), None),
               "glosses": glosses if all_valid else original_glosses,
               "morph_hints": morph_hints if all_valid else original_hints, "knobs": controls,
-              "message": ("Текст упрощён с сохранением смысла." if all_valid else
-                          next((r.get("message") for r in results if not r["validated"] and r.get("message")),
-                               "Показан оригинал с подсказками: упрощение не прошло проверку.")), "cached": False}
-    if timed_out:
-        result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
+              "message": message, "cached": False}
     with get_db() as conn:
         conn.execute("INSERT INTO adaptations (doc_id,page_no,user_id,scope,knobs_hash,comment,result,validated,fail_stage,created_at) "
                      "VALUES (?,?,?,'page',?,?,?,?,?,?)", (doc_id, page_no, user_id, cache_key, comment,

@@ -136,3 +136,14 @@ def test_moderation_cli_marks_a_text_and_refuses_a_mature_children_text(client, 
     assert bad.returncode != 0 and "детской" in bad.stderr
     listing = subprocess.run([sys.executable, str(script), "list", "--all"], env=env, capture_output=True, text=True)
     assert listing.returncode == 0 and "mature" in listing.stdout
+    # The reviewer's queue: only approved links reach the model, so candidates need a way to be approved.
+    with get_db() as conn:
+        simple_id = conn.execute("INSERT INTO simple_words(lemma,pos,level) VALUES('гади','adj',1)").lastrowid
+        conn.execute("INSERT INTO lexicon(lemma,pos,level,simple_word_id,mapping_status) VALUES('катлаулы','adj',5,?,'candidate')", (simple_id,))
+    queue = subprocess.run([sys.executable, str(script), "lexicon", "candidates"], env=env, capture_output=True, text=True)
+    assert queue.returncode == 0 and "катлаулы" in queue.stdout
+    assert subprocess.run([sys.executable, str(script), "lexicon", "approve", "катлаулы", "adj"], env=env, capture_output=True, text=True).returncode == 0
+    with get_db() as conn:
+        row = conn.execute("SELECT mapping_status,level_reviewed FROM lexicon WHERE lemma='катлаулы'").fetchone()
+        assert tuple(row) == ("approved", 1)
+    assert subprocess.run([sys.executable, str(script), "lexicon", "approve", "нет", "adj"], env=env, capture_output=True, text=True).returncode != 0

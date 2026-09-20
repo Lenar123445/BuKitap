@@ -39,7 +39,7 @@ async def main_async(text: str) -> int:
     print("KITAPBU adaptation diagnostic")
     print(f"provider configured : {effective_provider()}")
     print(f"model               : {effective_model()}")
-    print(f"base URL            : {settings.llm_base_url}")
+    print(f"base URL            : {settings.ai_base_url if effective_provider() == 'cloud' else settings.llm_base_url}")
     print(f"morphology          : {morph.status()}")
     print(f"embeddings enabled  : {settings.embeddings_enabled}")
     print(f"embeddings ready    : {adapt.semantic_available()}")
