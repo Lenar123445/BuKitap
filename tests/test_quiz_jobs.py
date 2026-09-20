@@ -70,3 +70,46 @@ def test_bounded_queue_cancellation_and_cached_questions(monkeypatch):
         await jobs.close()
         assert jobs.worker.done() and not jobs.pending and not jobs.queue
     asyncio.run(run())
+
+
+def test_visible_page_evicts_speculative_work_from_a_full_queue(monkeypatch):
+    monkeypatch.setattr(quiz_jobs, "load_questions", lambda *_: [])
+    calls = []
+
+    async def ensure(doc, page):
+        calls.append(page)
+        return []
+
+    monkeypatch.setattr(quiz_jobs, "ensure_questions", ensure)
+
+    async def run():
+        jobs = quiz_jobs.QuizPreparation(capacity=2)
+        assert jobs.schedule(1, 2, priority=1) == "preparing"
+        assert jobs.schedule(1, 3, priority=2) == "preparing"
+        assert jobs.schedule(1, 9) == "preparing"
+        assert set(jobs.queue) == {(1, 2), (1, 9)}
+        assert (1, 3) not in jobs.pending
+        assert jobs.schedule(1, 4, priority=1) == "deferred"
+        await jobs.worker
+        assert calls == [9, 2]
+        # Eviction must not leave a stale pending entry that prevents a later visit.
+        assert jobs.schedule(1, 3) == "preparing"
+        await jobs.worker
+        assert calls == [9, 2, 3]
+        await jobs.close()
+
+    asyncio.run(run())
+
+
+def test_full_queue_preserves_another_readers_visible_page(monkeypatch):
+    monkeypatch.setattr(quiz_jobs, "load_questions", lambda *_: [])
+
+    async def run():
+        jobs = quiz_jobs.QuizPreparation(capacity=1)
+        assert jobs.schedule(1, 1) == "preparing"
+        assert jobs.schedule(2, 1) == "deferred"
+        assert list(jobs.queue) == [(1, 1)]
+        await jobs.close()
+        assert quiz_jobs.QuizPreparation(capacity=0).schedule(1, 1) == "deferred"
+
+    asyncio.run(run())

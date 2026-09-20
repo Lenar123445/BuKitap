@@ -55,6 +55,36 @@ def test_apertium_ambiguity_and_unknown_offsets(language_db):
     assert all(text[token.start:token.end] == token.surface for token in tokens)
 
 
+@pytest.mark.parametrize("provider", ["apertium", "tugantel"])
+def test_incomplete_provider_output_keeps_gaps_and_multiword_units(provider):
+    text = "  Ике сүз һәм ахыр юк."
+    if provider == "apertium":
+        tokens = morph.parse_stream("^Ике сүз/ике<n>$ ^ахыр/ахыр<n>$", text)
+    else:
+        tokens = morph.parse_tugantel([
+            tugantel.Unit("ике сүз", [tugantel.Reading("ике", "n", [])]),
+            tugantel.Unit("ахыр", [tugantel.Reading("ахыр", "n", [])]),
+        ], text)
+    assert [token.surface for token in tokens] == ["Ике сүз", "һәм", "ахыр", "юк"]
+    assert [token.unknown for token in tokens] == [False, True, False, True]
+    assert all(text[token.start:token.end] == token.surface for token in tokens)
+
+
+@pytest.mark.parametrize("provider", ["apertium", "tugantel"])
+def test_partial_word_from_provider_does_not_hide_the_original_word(provider):
+    text = "китаплар китап"
+    if provider == "apertium":
+        tokens = morph.parse_stream("^китап/китап<n>$ ^китап/китап<n>$", text)
+    else:
+        tokens = morph.parse_tugantel([
+            tugantel.Unit("китап", [tugantel.Reading("китап", "n", [])]),
+            tugantel.Unit("китап", [tugantel.Reading("китап", "n", [])]),
+        ], text)
+    assert [(token.surface, token.start, token.unknown) for token in tokens] == [
+        ("китап", 0, False), ("китаплар", 0, True), ("китап", 9, False),
+    ]
+
+
 def test_batch_analyzer_runs_once_for_entire_text(language_db, monkeypatch, tmp_path):
     binary = tmp_path / "tat.automorf.bin"
     binary.touch()
@@ -98,6 +128,19 @@ def test_page_offsets_keep_whitespace_and_unknown_level(language_db):
     assert result["stats"]["level_hist"] == {"2": 2, "3": 1}
 
 
+def test_many_paragraphs_keep_all_tokens_in_their_original_spans(language_db):
+    text = "\r\n \r\n".join(["  Китап матур. Китаплар!  "] * 80) + "\n\n кырлыбрак."
+    result = analyze.analyze_text(text)
+    assert len(result["paragraphs"]) == 81
+    grouped = []
+    for paragraph in result["paragraphs"]:
+        expected = [token for token in result["tokens"]
+                    if paragraph["start"] <= token["start"] and token["end"] <= paragraph["end"]]
+        assert paragraph["tokens"] == expected
+        grouped.extend(paragraph["tokens"])
+    assert grouped == result["tokens"]
+
+
 def test_page_cache_refreshes_after_dictionary_change(language_db):
     with get_db() as db:
         doc_id=db.execute("INSERT INTO documents(title,page_count) VALUES('cache',1)").lastrowid
@@ -125,6 +168,37 @@ def test_analysis_cache_is_invalidated_when_page_changes(language_db, monkeypatc
 
     monkeypatch.setattr(analyze, "analyze_text", forbidden)
     assert analyze.analyze_page(doc_id, 1) == second
+
+
+@pytest.mark.parametrize("payload", ["[]", "null", "42", '"old cache"'])
+def test_non_object_analysis_cache_is_rebuilt(language_db, payload):
+    with get_db() as db:
+        doc_id = db.execute("INSERT INTO documents(title,page_count) VALUES('Test',1)").lastrowid
+        db.execute("INSERT INTO pages VALUES(?,1,'Китап.')", (doc_id,))
+        db.execute("INSERT INTO page_analysis VALUES(?,1,?,0)", (doc_id, payload))
+    assert analyze.analyze_page(doc_id, 1)["text"] == "Китап."
+
+
+@pytest.mark.parametrize("change", ["delete", "update"])
+def test_analysis_does_not_save_stale_cache_after_page_changes(language_db, monkeypatch, change):
+    with get_db() as db:
+        doc_id = db.execute("INSERT INTO documents(title,page_count) VALUES('Test',1)").lastrowid
+        db.execute("INSERT INTO pages VALUES(?,1,'Китап.')", (doc_id,))
+    original = analyze.analyze_text
+
+    def page_changes_during_analysis(text):
+        result = original(text)
+        with get_db() as db:
+            if change == "delete":
+                db.execute("DELETE FROM documents WHERE id=?", (doc_id,))
+            else:
+                db.execute("UPDATE pages SET raw_text='Матур.' WHERE doc_id=?", (doc_id,))
+        return result
+
+    monkeypatch.setattr(analyze, "analyze_text", page_changes_during_analysis)
+    analyze.analyze_page(doc_id, 1)
+    with get_db() as db:
+        assert db.execute("SELECT 1 FROM page_analysis WHERE doc_id=?", (doc_id,)).fetchone() is None
 
 
 def test_morphology_uses_rule_table_without_inventing_explanations(language_db, monkeypatch):

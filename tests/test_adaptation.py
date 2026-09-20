@@ -286,9 +286,7 @@ def test_prompt_still_exposes_unmapped_hard_lemmas(monkeypatch):
 
 def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch):
     text = "Китаплар матур."
-    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set(), set()))
-    monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
+    _offline_page(monkeypatch)
     monkeypatch.setattr(adapt.settings, "llm_provider", "mock")
     result = asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))
     assert result["text"] == result["original"] == text
@@ -305,6 +303,7 @@ def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch)
 
 def _offline_page(monkeypatch):
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda value: analysis(value, [token(level=5)]))
     monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set(), set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
 
@@ -543,6 +542,143 @@ def test_a_long_paragraph_without_blank_lines_is_cut_into_blocks_the_model_can_a
     assert all(text[b.start():b.end()] == b.group() for b in blocks), "glosses are placed by page offsets"
     assert blocks[-1].end() == len(text), "the tail of the page must be adapted too"
     assert all(len(b.group()) <= adapt.BLOCK_CHARS + 80 for b in blocks)
+
+
+@pytest.mark.parametrize("text", [
+    "Кояш чыкты. Авылда кешеләр уянды. " * 80,
+    "Бик озын җөмләдә күп сүзләр бар " * 80,
+    "\t  " + "Озын юл. " * 80 + "\n" + "Икенче юл. " * 80 + "  ",
+    "ө" * 1000,
+])
+def test_long_prose_blocks_have_bounded_size_and_preserve_every_source_span(text):
+    blocks = adapt._blocks(text)
+    assert len(blocks) > 1
+    assert all(0 < len(block.group()) <= adapt.BLOCK_CHARS for block in blocks)
+    cursor, restored = 0, []
+    for block in blocks:
+        assert block.start() >= cursor
+        assert text[block.start():block.end()] == block.group()
+        assert not text[cursor:block.start()].strip(), "only whitespace may stay outside model input"
+        restored.extend((text[cursor:block.start()], block.group()))
+        cursor = block.end()
+    restored.append(text[cursor:])
+    assert "".join(restored) == text
+
+
+def test_concurrent_readers_reuse_one_validated_generation_and_its_id(database, monkeypatch):
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, []))
+    with database() as conn:
+        conn.execute("INSERT INTO users(id,login,pw_hash) VALUES(2,'second','test')")
+    calls = []
+
+    async def run():
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def rewrite(value, *args, **kwargs):
+            calls.append(value)
+            started.set()
+            await release.wait()
+            return {"text": "Китап матур.", "validated": True, "fail_stage": None,
+                    "glosses": [], "morph_hints": []}
+
+        monkeypatch.setattr(adapt, "adapt_text", rewrite)
+        first = asyncio.create_task(adapt.adapt_page(1, 1, 1, {"level": 2}))
+        await started.wait()
+        second = asyncio.create_task(adapt.adapt_page(1, 1, 2, {"level": 2}))
+        await asyncio.sleep(0)
+        release.set()
+        results = await asyncio.gather(first, second)
+        assert len(calls) == 1
+        assert [result["cached"] for result in results] == [False, True]
+        assert results[0]["adaptation_id"] == results[1]["adaptation_id"]
+        assert results[0]["text"] == results[1]["text"] == "Китап матур."
+        with database() as conn:
+            saved = conn.execute("SELECT id,validated FROM adaptations").fetchall()
+            assert len(saved) == 1 and saved[0]["id"] == results[0]["adaptation_id"]
+        assert not adapt._page_locks, "completed pages must not retain locks or event loops"
+
+    asyncio.run(run())
+
+
+def test_concurrent_fallback_is_reused_only_for_the_same_reader(database, monkeypatch):
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, []))
+    with database() as conn:
+        conn.execute("INSERT INTO users(id,login,pw_hash) VALUES(2,'second','test')")
+    calls = []
+
+    async def rewrite(value, *args, **kwargs):
+        calls.append(value)
+        await asyncio.sleep(0)
+        return {"text": value, "validated": False, "fail_stage": 5,
+                "glosses": [], "morph_hints": []}
+
+    monkeypatch.setattr(adapt, "adapt_text", rewrite)
+
+    async def run():
+        results = await asyncio.gather(*(adapt.adapt_page(1, 1, user, {"level": 2}) for user in (1, 1, 2)))
+        assert len(calls) == 2
+        assert results[0]["adaptation_id"] == results[1]["adaptation_id"]
+        assert results[2]["adaptation_id"] != results[0]["adaptation_id"]
+        assert not any(result["validated"] for result in results)
+
+    asyncio.run(run())
+
+
+def test_cancelling_prefetch_does_not_cancel_or_deadlock_a_waiting_reader(database, monkeypatch):
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, []))
+
+    async def run():
+        started = asyncio.Event()
+        calls = 0
+
+        async def rewrite(value, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                started.set()
+                await asyncio.Event().wait()
+            return {"text": "Китап матур.", "validated": True, "fail_stage": None,
+                    "glosses": [], "morph_hints": []}
+
+        monkeypatch.setattr(adapt, "adapt_text", rewrite)
+        prefetch = asyncio.create_task(adapt.adapt_page(1, 1, 1, {"level": 2}))
+        await started.wait()
+        reader = asyncio.create_task(adapt.adapt_page(1, 1, 1, {"level": 2}))
+        await asyncio.sleep(0)
+        prefetch.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await prefetch
+        result = await asyncio.wait_for(reader, timeout=1)
+        assert result["validated"] and result["adaptation_id"] > 0 and calls == 2
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("change", ["DELETE FROM pages", "UPDATE pages SET raw_text='Другое содержание.'"])
+def test_page_changed_during_generation_cannot_receive_a_stale_adaptation(database, monkeypatch, change):
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, []))
+
+    async def run():
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def rewrite(value, *args, **kwargs):
+            started.set()
+            await release.wait()
+            return {"text": "Китап матур.", "validated": True, "fail_stage": None,
+                    "glosses": [], "morph_hints": []}
+
+        monkeypatch.setattr(adapt, "adapt_text", rewrite)
+        task = asyncio.create_task(adapt.adapt_page(1, 1, 1, {"level": 2}))
+        await started.wait()
+        with database() as conn:
+            conn.execute(change)
+        release.set()
+        with pytest.raises(ValueError, match="изменилась или была удалена"):
+            await task
+        with database() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM adaptations").fetchone()[0] == 0
+
+    asyncio.run(run())
 
 
 def test_the_model_answer_keeps_the_line_structure_of_the_page():

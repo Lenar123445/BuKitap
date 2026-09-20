@@ -5,6 +5,9 @@
   let toastTimer;
   const api = async (url, options = {}) => {
     const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    options.signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => controller.abort(), options.timeout || 90000);
     const headers = new Headers(options.headers || {});
     headers.set('Accept', 'application/json');
@@ -28,10 +31,14 @@
       }
       return result;
     } catch (error) {
+      if (options.signal?.aborted) throw error;
       if (error.name === 'AbortError') throw new Error('Ответ занял слишком много времени. Попробуйте ещё раз.');
       if (error instanceof TypeError) throw new Error('Нет связи с приложением. Проверьте соединение и попробуйте ещё раз.');
       throw error;
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', cancel);
+    }
   };
   const toast = message => {
     const node = document.getElementById('toast');

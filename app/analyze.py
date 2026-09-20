@@ -31,6 +31,7 @@ def _build_analysis(text: str, tokens, morphology_status: dict) -> dict:
         )
         serialized.append(item)
     paragraphs = []
+    token_cursor = 0
     for match in PARAGRAPH_RE.finditer(text):
         start = match.start()
         paragraph = match.group().rstrip()
@@ -44,10 +45,18 @@ def _build_analysis(text: str, tokens, morphology_status: dict) -> dict:
                 continue
             sentence_start, sentence_end = start + sentence.start() + leading, start + sentence.start() + trailing
             sentences.append({"start": sentence_start, "end": sentence_end, "text": text[sentence_start:sentence_end]})
+        # Morphology returns tokens in source order. Advance once through them
+        # instead of rescanning the entire page for every paragraph.
+        paragraph_tokens = []
+        while token_cursor < len(serialized) and serialized[token_cursor]["start"] < end:
+            token = serialized[token_cursor]
+            if start <= token["start"] and token["end"] <= end:
+                paragraph_tokens.append(token)
+            token_cursor += 1
         paragraphs.append({
             "idx": len(paragraphs), "start": start, "end": end, "text": paragraph,
             "sentences": sentences,
-            "tokens": [token for token in serialized if start <= token["start"] and token["end"] <= end],
+            "tokens": paragraph_tokens,
         })
     levels = [token["level"] for token in serialized if token["level"] is not None]
     return {
@@ -86,8 +95,10 @@ def analyze_page(doc_id: int, page_no: int) -> dict:
     if cached:
         try:
             payload = json.loads(cached["payload"])
-            if (payload.get("version") == ANALYSIS_VERSION and payload.get("text") == text
+            if (isinstance(payload, dict)
+                    and payload.get("version") == ANALYSIS_VERSION and payload.get("text") == text
                     and payload.get("language_revision") == revision
+                    and isinstance(payload.get("morphology"), dict)
                     and payload.get("morphology", {}).get("mode") == morph.status()["mode"]):
                 return payload
         except (TypeError, ValueError):
@@ -96,8 +107,12 @@ def analyze_page(doc_id: int, page_no: int) -> dict:
     payload["language_revision"] = revision
     with get_db() as db:
         db.execute(
-            """INSERT INTO page_analysis(doc_id,page_no,payload,ts) VALUES(?,?,?,?)
+            # Analysis runs outside a transaction. Do not recreate a deleted
+            # document's cache or overwrite a newer page's analysis on completion.
+            """INSERT INTO page_analysis(doc_id,page_no,payload,ts)
+               SELECT doc_id,page_no,?,? FROM pages
+               WHERE doc_id=? AND page_no=? AND COALESCE(raw_text,'')=?
                ON CONFLICT(doc_id,page_no) DO UPDATE SET payload=excluded.payload,ts=excluded.ts""",
-            (doc_id, page_no, json.dumps(payload, ensure_ascii=False), int(time.time())),
+            (json.dumps(payload, ensure_ascii=False), int(time.time()), doc_id, page_no, text),
         )
     return payload

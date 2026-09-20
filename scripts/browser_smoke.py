@@ -81,7 +81,10 @@ def exercise(base,database):
             try:
                 word.click()
                 page.locator('[data-selection-action=simplify]').click()
-                expect(page.locator('#drawer-content .drawer-adapted-text')).to_have_text(text)
+                # The selected-text heading is replaced by the rewrite. On
+                # fallback it keeps the original without a duplicate text block.
+                expect(page.locator('#drawer-content .drawer-selected')).to_have_text(text)
+                expect(page.locator('#drawer-content .drawer-original')).to_have_count(int(validated))
                 expect(page.locator('#drawer-content .adaptation-status')).to_have_text(message)
                 assert page.locator('#reading-text').inner_text() == original
                 page.locator('#close-drawer').click()

@@ -62,8 +62,16 @@ class QuizPreparation:
         previous = self.finished.get(key)
         if previous and time.monotonic() - previous[0] < self.retry_after:
             return previous[1]
-        if self.closed or len(self.queue) >= self.capacity:
+        if self.closed or self.capacity <= 0:
             return "deferred"
+        if len(self.queue) >= self.capacity:
+            # A newly visible page must not wait behind a full queue of
+            # speculative pages. Preserve equally urgent readers' work.
+            victim = max(self.queue, key=self.queue.get)
+            if self.queue[victim] <= priority:
+                return "deferred"
+            del self.queue[victim]
+            self.pending.discard(victim)
         self.queue[key] = priority
         self.pending.add(key)
         if self.worker is None or self.worker.done():

@@ -186,6 +186,26 @@ def _unescape(value: str) -> str:
     return re.sub(r"\\(.)", r"\1", value)
 
 
+def _fill_missing_tokens(tokens: list[Token], text: str) -> list[Token]:
+    """Keep words omitted by a provider, scanning ordered token spans once.
+
+    A provider may emit a single lexical unit covering multiple source words;
+    these must not reappear as unknown words. Both parsers advance a source
+    cursor, so the input tokens are already ordered by their start offset.
+    """
+    known = iter(tokens)
+    token = next(known, None)
+    covered_until = 0
+    missing = []
+    for match in WORD_RE.finditer(text):
+        while token is not None and token.start <= match.start():
+            covered_until = max(covered_until, token.end)
+            token = next(known, None)
+        if covered_until < match.end():
+            missing.append(Token(match.group(), None, None, [], True, False, match.start(), match.end()))
+    return sorted([*tokens, *missing], key=lambda token: token.start)
+
+
 def parse_stream(stream: str, text: str) -> list[Token]:
     """Parse lexical units, preserve offsets, resolve ambiguities in one DB batch."""
     units = []
@@ -232,14 +252,7 @@ def parse_stream(stream: str, text: str) -> list[Token]:
             ),
         )
         tokens.append(Token(surface, lemma, pos, tags, False, len(readings) > 1, start, end))
-    # Malformed or unsupported units cannot silently disappear from the page.
-    covered = {(token.start, token.end) for token in tokens}
-    for match in WORD_RE.finditer(text):
-        if (match.start(), match.end()) not in covered and not any(
-            token.start <= match.start() and token.end >= match.end() for token in tokens
-        ):
-            tokens.append(Token(match.group(), None, None, [], True, False, match.start(), match.end()))
-    return sorted(tokens, key=lambda token: token.start)
+    return _fill_missing_tokens(tokens, text)
 
 def parse_tugantel(
     units: list[tugantel.Unit],
@@ -256,11 +269,11 @@ def parse_tugantel(
     cursor = 0
 
     for unit in units:
-        match = re.search(re.escape(unit.surface), text[cursor:], flags=re.IGNORECASE)
+        match = re.compile(re.escape(unit.surface), flags=re.IGNORECASE).search(text, cursor)
         if match is None:
             continue
-        start = cursor + match.start()
-        end = cursor + match.end()
+        start = match.start()
+        end = match.end()
         cursor = end
         surface = text[start:end]
         if not WORD_RE.search(surface):
@@ -299,16 +312,7 @@ def parse_tugantel(
             end=end,
         ))
 
-    # A skipped or malformed unit must not silently disappear from the UI.
-    covered = {(token.start, token.end) for token in tokens}
-    for match in WORD_RE.finditer(text):
-        if (match.start(), match.end()) in covered:
-            continue
-        if any(token.start <= match.start() and token.end >= match.end() for token in tokens):
-            continue
-        tokens.append(Token(match.group(), None, None, [], True, False, match.start(), match.end()))
-
-    return sorted(tokens, key=lambda token: token.start)
+    return _fill_missing_tokens(tokens, text)
 
 
 def _fixture_analysis(text: str) -> list[Token]:

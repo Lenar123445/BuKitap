@@ -6,6 +6,7 @@ import logging
 import time
 
 from .db import get_db
+from .scoring import HELP_THRESHOLD, _advance
 
 logger = logging.getLogger("kitapbu.adapt")
 
@@ -35,7 +36,12 @@ def predicted_state(user_id: int, doc_id: int, page_no: int) -> dict | None:
                              (row["id"], page_no)).fetchone()[0]
         pressed = conn.execute("SELECT 1 FROM help_events WHERE session_id=? AND page_no=? AND action=? LIMIT 1",
                                (row["id"], page_no, PAGE_SIMPLIFY_ACTION)).fetchone()
-    return {**dict(row), "page_help": count + (0 if pressed else 1)}
+    count += 0 if pressed else 1
+    crossed = not pressed and count == HELP_THRESHOLD
+    # The third help request also nudges the session's vocabulary score. Predict
+    # the same controls without recording help or changing anyone's progress.
+    state = _advance(dict(row), "concrete", False, count_attempt=False) if crossed else dict(row)
+    return {**state, "page_help": count, "hints_lowered": crossed}
 
 
 async def generate(user_id: int, doc_id: int, page_no: int, state: dict) -> None:
@@ -64,16 +70,28 @@ class AdaptPreparation:
             return "closed"
         if provider_offline():
             return "offline"
+        previous = {key for _, pages in self.windows.values() for key in pages}
         now = time.monotonic()
-        for key, visited in list(self.windows.items()):
+        for key, (visited, _) in list(self.windows.items()):
             if now - visited > WINDOW_TTL:
                 del self.windows[key]
-        self.windows[(user_id, doc_id)] = now
+        window = [(user_id, doc_id, number)
+                  for number in range(page_no + 1, min(page_count, page_no + self.lookahead) + 1)]
+        self.windows[(user_id, doc_id)] = (now, window)
         self.windows.move_to_end((user_id, doc_id))
         while len(self.windows) > 32:
             self.windows.popitem(last=False)
-        states = [self.schedule(user_id, doc_id, number, priority=distance)
-                  for distance, number in enumerate(range(page_no + 1, min(page_count, page_no + self.lookahead) + 1))]
+        priorities = {key: distance for _, pages in self.windows.values()
+                      for distance, key in enumerate(pages)}
+        # Page jumps must free capacity immediately. Keep an already running job,
+        # but don't spend the model's next slots on pages the reader passed.
+        for key in list(self.queue):
+            if key in previous and key not in priorities:
+                del self.queue[key]
+                self.pending.discard(key)
+            elif key in priorities:
+                self.queue[key] = priorities[key]
+        states = [self.schedule(*key, priority=distance) for distance, key in enumerate(window)]
         return states[0] if states else "idle"
 
     def schedule(self, user_id: int, doc_id: int, page_no: int, *, priority=0) -> str:

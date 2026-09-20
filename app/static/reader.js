@@ -27,7 +27,9 @@
   let pageLoading = false;
   let pageEpoch = 0;
   let drawerEpoch = 0;
+  let selectionController;
   let originalEpoch = 0;
+  let quizViewEpoch = 0;
   let quiz = { questions: [], index: 0, results: [], done: false, pending: false };
   let preparedQuiz = null;
   let quizPreparationTimer;
@@ -76,13 +78,18 @@
     $('reader-notice').textContent = message;
     $('reader-notice').hidden = !message;
   }
-  function hideMenu() { menu.hidden = true; }
+  function hideMenu() { menu.hidden = true; menuAnchor = null; activeSelection = null; }
   function closeDrawer() {
     drawerEpoch += 1;
+    selectionController?.abort();
+    selectionController = null;
     drawer.hidden = true;
     document.body.classList.remove('drawer-open');
   }
   function openDrawer(title, selected = '') {
+    clearTimeout(selectionTimer);
+    selectionController?.abort();
+    selectionController = null;
     drawerEpoch += 1;
     $('drawer-title').textContent = title;
     $('drawer-content').replaceChildren();
@@ -110,13 +117,14 @@
       p.dataset.start = String(paragraph.start);
       p.dataset.end = String(paragraph.end);
       let cursor = 0;
+      const characters = Array.from(paragraph.text);
       const tokens = [...(paragraph.tokens || [])].sort((a, b) => a.start - b.start);
       for (const token of tokens) {
         const start = Number(token.start) - paragraph.start;
         const end = Number(token.end) - paragraph.start;
-        if (start < cursor || end > cpLength(paragraph.text) || start < 0) continue;
-        p.append(document.createTextNode(cpSlice(paragraph.text, cursor, start)));
-        const word = create('span', `word level-${Math.max(1, Math.min(6, Number(token.level) || 1))}${token.unknown ? ' unknown' : ''}`, cpSlice(paragraph.text, start, end));
+        if (start < cursor || end > characters.length || start < 0 || end <= start) continue;
+        p.append(document.createTextNode(characters.slice(cursor, start).join('')));
+        const word = create('span', `word level-${Math.max(1, Math.min(6, Number(token.level) || 1))}${token.unknown ? ' unknown' : ''}`, characters.slice(start, end).join(''));
         word.dataset.offset = String(token.start);
         word.dataset.end = String(token.end);
         word.tabIndex = 0;
@@ -125,7 +133,7 @@
         p.append(word);
         cursor = end;
       }
-      p.append(document.createTextNode(cpSlice(paragraph.text, cursor)));
+      p.append(document.createTextNode(characters.slice(cursor).join('')));
       textRoot.append(p);
     }
     renderGlosses();
@@ -237,22 +245,27 @@
     panel.hidden = false;
   }
   function showOriginal() {
+    adaptationController?.abort();
     showingAdapted = false;
     adaptationRequested = false;
     renderPage();
-    adaptationBar(false);
+    if ((data.adaptation?.adaptation || data.adaptation)?.validated) adaptationBar(false);
   }
-  let adaptedCount = 0;
   function adaptedWords(target, text) {
     // Same affordance as renderPage(): each word is a focusable, button-like span.
+    let offset = Number(target.dataset.start);
     for (const part of text.split(/(\p{L}[\p{L}\p{M}\u2019'-]*)/gu)) {
       if (!part) continue;
-      if (!/^\p{L}/u.test(part)) { target.append(document.createTextNode(part)); continue; }
+      const end = offset + cpLength(part);
+      if (!/^\p{L}/u.test(part)) { target.append(document.createTextNode(part)); offset = end; continue; }
       const word = create('span', 'word', part);
+      word.dataset.offset = String(offset);
+      word.dataset.end = String(end);
       word.tabIndex = 0;
       word.setAttribute('role', 'button');
       word.setAttribute('aria-label', `${part}: перевод и разбор`);
       target.append(word);
+      offset = end;
     }
   }
   function renderAdaptedText(adapted) {
@@ -261,15 +274,23 @@
     textRoot.replaceChildren();
     const seen = new Set();
     let block = 0;
-    for (const match of adapted.text.matchAll(/[^\n]+(?:\n(?!\n)[^\n]+)*/g)) {
+    let utf16Cursor = 0;
+    let offset = 0;
+    for (const match of adapted.text.matchAll(/\S[\s\S]*?(?=\r?\n[ \t]*\r?\n|$)/g)) {
+      offset += cpLength(adapted.text.slice(utf16Cursor, match.index));
+      const text = match[0].trimEnd();
       const p = create('p', 'adapted-paragraph');
       p.lang = 'tt';
       p.dataset.adapted = String(block);
+      p.dataset.start = String(offset);
+      p.dataset.end = String(offset + cpLength(text));
       block += 1;
-      adaptedWords(p, match[0]);
+      adaptedWords(p, text);
       textRoot.append(p);
-      const start = match.index;
-      const end = start + match[0].length;
+      const start = offset;
+      const end = offset + cpLength(text);
+      offset += cpLength(match[0]);
+      utf16Cursor = match.index + match[0].length;
       const inside = item => Number(item.start) >= start && Number(item.start) < end;
       const content = glossNodes((adapted.glosses || []).filter(inside), (adapted.morph_hints || []).filter(inside), seen);
       if (!content.childNodes.length) continue;
@@ -279,9 +300,10 @@
       notes.append(content);
       p.after(notes);
     }
-    adaptedCount = block;
   }
   function renderAdaptation(result) {
+    hideMenu();
+    closeDrawer();
     clearAdaptation();
     const adapted = result.adaptation || result;
     if (adapted.text && adapted.text !== adapted.original && adapted.validated) {
@@ -322,7 +344,7 @@
   }
   async function adaptPage() {
     clearTimeout(adaptationTimer);
-    if ($('adapt-page').disabled) return;
+    if (pageLoading || $('adapt-page').disabled) return;
     adaptationRequested = true;
     if (data.adaptation) { renderAdaptation(data.adaptation); return; }
     const controller = new AbortController();
@@ -339,7 +361,7 @@
           }
         }, { signal: controller.signal });
         if (epoch === pageEpoch && requestOriginal === originalEpoch) { data.adaptation = result; renderAdaptation(result); }
-      } catch (error) { if (!controller.signal.aborted && epoch === pageEpoch) showNotice(error.message); }
+      } catch (error) { if (!controller.signal.aborted && epoch === pageEpoch && requestOriginal === originalEpoch) showNotice(error.message); }
       finally { if (adaptationController === controller) adaptationController = null; }
     });
   }
@@ -368,24 +390,27 @@
     const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
     return element?.closest('p[data-adapted]');
   }
-  // The server resolves a selection against the stored original page, so a fragment of the rewrite
-  // travels with the offsets of the original paragraph it replaced — never with offsets of its own.
-  function adaptedSelectionContext(block, raw) {
-    const text = String(raw || '').trim();
-    if (!block || !text) return null;
-    const list = paragraphs();
-    const origin = list[Number(block.dataset.adapted)];
-    if (!origin || adaptedCount !== list.length) return { unmapped: true, selection: { start: 0, end: 1, text } };
-    const at = origin.text.indexOf(text);
-    const start = at >= 0 ? origin.start + cpLength(origin.text.slice(0, at)) : origin.start;
-    const end = at >= 0 ? start + cpLength(text) : origin.end;
+  // Offsets always refer to the text actually displayed. The server resolves adaptation_id
+  // to its own validated saved result and derives trusted context from that text.
+  function adaptedSelectionContext(block, start, end) {
+    const adapted = data.adaptation?.adaptation || data.adaptation;
+    if (!block || !adapted?.text || end <= start) return null;
+    const text = cpSlice(adapted.text, start, end);
+    if (!text.trim()) return null;
+    const adaptationId = data.adaptation?.adaptation_id || adapted.adaptation_id;
+    if (!adaptationId) return { unmapped: true, selection: { start, end, text } };
+    const paragraph = block.textContent;
+    const blockStart = Number(block.dataset.start);
+    const sentences = Array.from(paragraph.matchAll(/[^.!?…]+(?:[.!?…]+["»”']*|$)/g))
+      .filter(match => blockStart + cpLength(paragraph.slice(0, match.index + match[0].length)) > start
+        && blockStart + cpLength(paragraph.slice(0, match.index)) < end)
+      .map(match => match[0].trim());
     return {
       doc_id: docId, page_no: pageNo,
+      adaptation_id: Number(adaptationId),
       selection: { start, end, text },
-      sentence: origin.text,
-      paragraph: origin.text,
-      // The rewrite worded it differently: the range covers the whole original paragraph.
-      approximate: at < 0
+      sentence: sentences.join(' ') || paragraph,
+      paragraph
     };
   }
   function paragraphFor(node) {
@@ -419,20 +444,26 @@
   function captureSelection() {
     // While the button is held the selection is still moving: placing the menu now makes it jump
     // around and vanish as the pointer leaves the text. It is placed once, on release.
-    if (pointerHeld) return;
+    if (pointerHeld || pageLoading) return;
     const selected = window.getSelection();
-    if (!selected || selected.isCollapsed || !selected.rangeCount) return;
+    if (!selected || selected.isCollapsed || !selected.rangeCount) {
+      if (menuAnchor instanceof Range) hideMenu();
+      return;
+    }
     const range = selected.getRangeAt(0);
     if (showingAdapted) {
       const startBlock = adaptedBlockFor(range.startContainer);
       const endBlock = adaptedBlockFor(range.endContainer);
-      if (!startBlock || !endBlock || !textRoot.contains(startBlock)) return hideMenu();
+      if (!startBlock || !endBlock || !textRoot.contains(startBlock) || !textRoot.contains(endBlock)) return hideMenu();
       if (startBlock !== endBlock) {
         if (!gestureNotified) { toast('Выделите фрагмент внутри одного абзаца.'); gestureNotified = true; }
-        return;
+        return hideMenu();
       }
-      activeSelection = adaptedSelectionContext(startBlock, range.toString());
+      activeSelection = adaptedSelectionContext(startBlock,
+        offsetInParagraph(startBlock, range.startContainer, range.startOffset),
+        offsetInParagraph(endBlock, range.endContainer, range.endOffset));
       if (activeSelection) placeMenu(range.cloneRange());
+      else hideMenu();
       return;
     }
     const startParagraph = paragraphFor(range.startContainer);
@@ -442,20 +473,23 @@
     const end = offsetInParagraph(endParagraph, range.endContainer, range.endOffset);
     activeSelection = selectionContext(start, end);
     if (activeSelection) placeMenu(range.cloneRange());
+    else hideMenu();
   }
   textRoot.addEventListener('click', event => {
+    if (pageLoading) return;
     const selected = window.getSelection();
     if (selected && !selected.isCollapsed) return;
     const word = event.target.closest('.word');
     if (!word) return hideMenu();
-    activeSelection = showingAdapted ? adaptedSelectionContext(adaptedBlockFor(word), word.textContent)
+    activeSelection = showingAdapted ? adaptedSelectionContext(adaptedBlockFor(word), Number(word.dataset.offset), Number(word.dataset.end))
       : selectionContext(Number(word.dataset.offset), Number(word.dataset.end));
     if (activeSelection) placeMenu(word);
   });
   textRoot.addEventListener('keydown', event => {
+    if (pageLoading) return;
     if ((event.key !== 'Enter' && event.key !== ' ') || !event.target.matches('.word')) return;
     event.preventDefault();
-    activeSelection = showingAdapted ? adaptedSelectionContext(adaptedBlockFor(event.target), event.target.textContent)
+    activeSelection = showingAdapted ? adaptedSelectionContext(adaptedBlockFor(event.target), Number(event.target.dataset.offset), Number(event.target.dataset.end))
       : selectionContext(Number(event.target.dataset.offset), Number(event.target.dataset.end));
     if (activeSelection) placeMenu(event.target, true);
   });
@@ -466,11 +500,12 @@
   document.addEventListener('pointerdown', event => {
     pointerHeld = true;
     gestureNotified = false;
-    if (!menu.contains(event.target) && !textRoot.contains(event.target)) hideMenu();
+    if (!menu.contains(event.target)) hideMenu();
   });
-  document.addEventListener('pointerup', () => {
+  document.addEventListener('pointerup', event => {
     pointerHeld = false;
     clearTimeout(selectionTimer);
+    if (menu.contains(event.target) || drawer.contains(event.target)) return;
     selectionTimer = setTimeout(captureSelection, 50);
   });
   document.addEventListener('pointercancel', () => { pointerHeld = false; });
@@ -566,7 +601,7 @@
     $('drawer-content').append(button);
   }
   async function selectionAction(action, comment = '', selection = activeSelection) {
-    if (!selection) return;
+    if (!selection || pageLoading) return;
     if (selection.unmapped) { originalOnlyDrawer(selection.selection.text); return; }
     if (action === 'comment' && !comment) {
       openDrawer('Что именно непонятно?', selection.selection.text);
@@ -585,10 +620,12 @@
     }
     const title = { translate: 'Перевод', morph: 'Как устроено слово', simplify: 'Чуть понятнее', comment: 'Разбираемся в вашем вопросе' }[action];
     const epoch = openDrawer(title, selection.selection.text);
+    const controller = new AbortController();
+    selectionController = controller;
     const loading = loadingDrawer();
     try {
-      const { approximate, unmapped, ...payload } = selection;
-      const result = await api('/api/selection', { method: 'POST', body: { ...payload, action, comment } });
+      const { unmapped, ...payload } = selection;
+      const result = await api('/api/selection', { method: 'POST', body: { ...payload, action, comment }, signal: controller.signal });
       if (epoch !== drawerEpoch) return;
       loading.remove();
       if (result.hints_lowered) toast('Эта страница даётся непросто — подсказки на ней станут подробнее.');
@@ -596,15 +633,15 @@
       else if (action === 'morph') renderMorph(result, $('drawer-content'));
       else renderSelectionAdaptation(result, $('drawer-content'));
     } catch (error) {
-      if (epoch !== drawerEpoch) return;
+      if (epoch !== drawerEpoch || controller.signal.aborted) return;
       loading.remove();
-      // The stored original has no such fragment: offer the original page instead of a dead end.
-      if (selection.approximate && error.message.startsWith('Выделение изменилось')) return originalOnlyDrawer(selection.selection.text);
       $('drawer-content').append(create('p', 'form-error', error.message));
       const retry = create('button', 'btn btn-outline small-btn', 'Попробовать ещё раз');
       retry.type = 'button';
       retry.addEventListener('click', () => selectionAction(action, comment, selection));
       $('drawer-content').append(retry);
+    } finally {
+      if (selectionController === controller) selectionController = null;
     }
   }
   menu.querySelectorAll('[data-selection-action]').forEach(button => button.addEventListener('click', () => selectionAction(button.dataset.selectionAction)));
@@ -612,10 +649,7 @@
   $('adapt-page').addEventListener('click', adaptPage);
   $('restore-original').addEventListener('click', () => {
     clearTimeout(adaptationTimer);
-    adaptationController?.abort();
-    data.adaptation = null;
-    adaptationRequested = false;
-    clearAdaptation();
+    showOriginal();
     toast('Вы читаете оригинальный текст.');
   });
 
@@ -623,6 +657,7 @@
     if (pageLoading || !Number.isInteger(number) || number < 1 || number > pageCount || number === pageNo) return;
     pageLoading = true;
     pageEpoch += 1;
+    quizViewEpoch += 1;
     adaptationRequested = false;
     clearTimeout(adaptationTimer);
     adaptationController?.abort();
@@ -630,6 +665,7 @@
     $('next-page-direct').disabled = true;
     $('previous-page').disabled = true;
     $('page-jump-form').querySelector('button').disabled = true;
+    textRoot.setAttribute('aria-busy', 'true');
     closeDrawer();
     hideMenu();
     showNotice(`Открываем страницу ${number}…`);
@@ -652,6 +688,7 @@
       $('next-page-direct').disabled = false;
       $('previous-page').disabled = pageNo <= 1;
       $('page-jump-form').querySelector('button').disabled = false;
+      textRoot.removeAttribute('aria-busy');
       $('page-jump').value = pageNo;
     }
   }
@@ -677,6 +714,7 @@
     if (pageLoading) return;
     if (data.quiz_completed) return nextDestination();
     if (quiz.done) return showQuizSummary();
+    quizViewEpoch += 1;
     waitingForQuiz = false;
     closeDrawer();
     hideMenu();
@@ -688,13 +726,15 @@
   async function startQuiz(event) {
     const button = event.currentTarget;
     const epoch = pageEpoch;
+    const view = quizViewEpoch;
     await busy(button, 'Открываем…', async () => {
       try {
         const result = preparedQuiz && !['preparing', 'deferred'].includes(preparedQuiz.status)
           ? preparedQuiz : await api(`/api/quiz/${docId}/${pageNo}`, { timeout: 10000 });
-        if (epoch !== pageEpoch) return;
+        if (epoch !== pageEpoch || view !== quizViewEpoch || !$('quiz-dialog').open) return;
         openPreparedQuiz(result);
       } catch (error) {
+        if (epoch !== pageEpoch || view !== quizViewEpoch || !$('quiz-dialog').open) return;
         const previous = $('quiz-content').querySelector('.form-error');
         if (previous) previous.remove();
         $('quiz-content').append(create('p', 'form-error', error.message));
@@ -773,6 +813,8 @@
     if (quiz.pending) return;
     quiz.pending = true;
     const requestPage = pageEpoch;
+    const answeringQuiz = quiz;
+    const view = quizViewEpoch;
     const index = quiz.index;
     options.querySelectorAll('button').forEach(button => { button.disabled = true; });
     $('quiz-footer').querySelectorAll('button').forEach(button => { button.disabled = true; });
@@ -784,13 +826,13 @@
       quiz.results[index] = result;
       if (result.state) { data.state = result.state; updateScores(result.state); }
       if (result.knobs) data.knobs = result.knobs;
-      displayVerdict(result, options);
+      if (view === quizViewEpoch && options.isConnected && $('quiz-dialog').open) displayVerdict(result, options);
     } catch (error) {
       if (requestPage !== pageEpoch) return;
       toast(error.message);
       options.querySelectorAll('button').forEach(button => { button.disabled = false; });
       $('quiz-footer').querySelectorAll('button').forEach(button => { button.disabled = false; });
-    } finally { quiz.pending = false; }
+    } finally { answeringQuiz.pending = false; }
   }
   function showQuizSummary() {
     resetQuizScreen('Ещё одна страница понятнее', 'Отличный шаг вперёд');
@@ -810,7 +852,7 @@
     if (!$('quiz-dialog').open) $('quiz-dialog').showModal();
   }
   $('quiz-close').addEventListener('click', () => $('quiz-dialog').close());
-  $('quiz-dialog').addEventListener('close', () => { waitingForQuiz = false; });
+  $('quiz-dialog').addEventListener('close', () => { waitingForQuiz = false; quizViewEpoch += 1; });
   $('next-page').addEventListener('click', openQuiz);
   $('next-page-direct').addEventListener('click', () => { if (!pageLoading) nextDestination(); });
   $('previous-page').addEventListener('click', () => loadPage(pageNo - 1));

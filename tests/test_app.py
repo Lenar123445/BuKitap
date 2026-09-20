@@ -226,6 +226,125 @@ def test_private_upload_not_accessible_to_another_user(client):
     assert client.get(f"/api/pages/{doc_id}/1").status_code==404
 
 
+def saved_adaptation(doc_id=1, page_no=1, *, text="📚 Балалар китап укый.\n\nКитап матур.",
+                     validated=True, scope="page", original=None):
+    with get_db() as conn:
+        if original is None:
+            original = conn.execute("SELECT raw_text FROM pages WHERE doc_id=? AND page_no=?",
+                                    (doc_id,page_no)).fetchone()[0]
+        return conn.execute(
+            "INSERT INTO adaptations(doc_id,page_no,user_id,scope,result,validated) VALUES(?,?,?,?,?,?)",
+            (doc_id,page_no,999,scope,json.dumps({"original":original,"text":text}),int(validated)),
+        ).lastrowid
+
+
+def adapted_selection(adaptation_id, *, text="китап", start=10):
+    return {"doc_id":1,"page_no":1,"action":"translate","adaptation_id":adaptation_id,
+            "selection":{"start":start,"end":start+len(text),"text":text},
+            "sentence":"untrusted sentence","paragraph":"untrusted paragraph"}
+
+
+def test_adapted_selection_uses_saved_rewrite_and_server_context(client, monkeypatch):
+    from app import translate, adapt
+    headers = csrf(client)
+    adaptation_id = saved_adaptation()
+    calls = []
+    async def translation(text, sentence):
+        calls.append((text,sentence))
+        return {"translation":"книга"}
+    monkeypatch.setattr(translate,"selection_translation",translation)
+    response = client.post("/api/selection",headers=headers,json=adapted_selection(adaptation_id))
+    assert response.status_code == 200, response.text
+    assert calls == [("китап","📚 Балалар китап укый.")]
+    assert response.json()["translation"] == "книга"
+    async def simplify(text, state, **kwargs):
+        assert text == "китап"
+        assert kwargs["context"] == "📚 Балалар китап укый."
+        assert kwargs["context_start"] == 10
+        return {"text":text,"validated":False}
+    monkeypatch.setattr(adapt,"adapt_text",simplify)
+    response = client.post("/api/selection",headers=headers,
+                           json={**adapted_selection(adaptation_id),"action":"simplify"})
+    assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("saved", [
+    {"validated":False}, {"scope":"selection"}, {"page_no":2},
+    {"doc_id":2}, {"original":"old page"},
+])
+def test_selection_rejects_wrong_or_stale_adaptation(client, saved):
+    headers = csrf(client)
+    response = client.post("/api/selection",headers=headers,
+                           json=adapted_selection(saved_adaptation(**saved)))
+    assert response.status_code == 422
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM help_events").fetchone()[0] == 0
+
+
+def test_adapted_selection_rejects_forged_offsets_and_cross_paragraph_ranges(client):
+    headers = csrf(client)
+    adaptation_id = saved_adaptation()
+    for payload in (adapted_selection(adaptation_id,start=11),
+                    adapted_selection(adaptation_id,text="forged"),
+                    adapted_selection(adaptation_id,text="укый.\n\nКитап",start=16)):
+        assert client.post("/api/selection",headers=headers,json=payload).status_code == 422
+
+
+def test_adapted_selection_preserves_private_document_access(client):
+    headers = csrf(client)
+    uploaded = client.post("/api/documents",headers=headers,data={"text":"Китап матур."}).json()
+    doc_id = uploaded["doc_id"]
+    adaptation_id = saved_adaptation(doc_id=doc_id)
+    client.cookies.clear()
+    headers = csrf(client)
+    response = client.post("/api/selection",headers=headers,
+                           json={**adapted_selection(adaptation_id),"doc_id":doc_id})
+    assert response.status_code == 404
+
+
+def test_upload_character_limit_applies_to_all_files_together(client):
+    headers = csrf(client)
+    content = ("Китап " * 27000).encode()
+    response = client.post("/api/documents",headers=headers,files=[
+        ("files",("first.txt",content,"text/plain")),
+        ("files",("second.txt",content,"text/plain")),
+    ])
+    assert response.status_code == 422
+    assert "300 000" in response.json()["detail"]
+    with get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM documents WHERE is_demo=0").fetchone()[0] == 0
+
+
+def test_resuming_session_does_not_wait_for_unrelated_database_writer(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.main import get_session
+    state = client.get("/api/pages/1/1").json()["state"]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with get_db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            resumed = pool.submit(get_session,state["user_id"],1)
+            try:
+                assert resumed.result(timeout=2)["id"] == state["id"]
+            finally:
+                conn.rollback()
+
+
+def test_concurrent_page_help_counts_once_and_crosses_threshold_once(client):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.main import with_page_help
+    state = client.get("/api/pages/1/1").json()["state"]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: with_page_help(state,1,"page_simplify"), range(12)))
+        assert {result["page_help"] for result in results} == {1}
+        results = list(pool.map(lambda _: with_page_help(state,1,"morph"), range(12)))
+        assert sum(result["hints_lowered"] for result in results) == 1
+    with get_db() as conn:
+        current = conn.execute("SELECT * FROM reading_sessions WHERE id=?",(state["id"],)).fetchone()
+        assert current["rate_concrete"] == pytest.approx(.35)
+        assert current["level"] == pytest.approx(1.85)
+        assert conn.execute("SELECT COUNT(*) FROM help_events").fetchone()[0] == 13
+
+
 def test_bad_uploads_and_missing_pages_are_friendly(client):
     headers=csrf(client)
     result=client.post("/api/documents",headers=headers,files={"files":("broken.pdf",b"not a pdf","application/pdf")})

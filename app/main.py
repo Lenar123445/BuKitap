@@ -175,6 +175,11 @@ def accessible_document(doc_id: int, user: dict | None) -> dict:
 
 def get_session(user_id: int, doc_id: int, *, isolated: bool | None = None, restart: bool = False) -> dict:
     with get_db() as conn:
+        current = conn.execute("SELECT * FROM reading_sessions WHERE user_id=? AND doc_id=?", (user_id,doc_id)).fetchone()
+        if current and not restart and (isolated is None or bool(current["isolated"]) == isolated):
+            return dict(current)
+        # Only session creation/reset needs SQLite's single writer lock. Recheck
+        # after acquiring it because another request may have created the session.
         conn.execute("BEGIN IMMEDIATE")
         current = conn.execute("SELECT * FROM reading_sessions WHERE user_id=? AND doc_id=?", (user_id,doc_id)).fetchone()
         if current and not restart and (isolated is None or bool(current["isolated"]) == isolated):
@@ -202,6 +207,10 @@ def with_page_help(state: dict, page_no: int, record: str | None = None) -> dict
     """Count help requests on this page; the threshold lowers the page's hints and nudges the vocabulary rate once."""
     from app.scoring import HELP_THRESHOLD, register_struggle
     with get_db() as conn:
+        if record:
+            # The once-per-page check and the threshold crossing belong to the
+            # same transaction, including simultaneous tabs of one reader.
+            conn.execute("BEGIN IMMEDIATE")
         if record in ONCE_PER_PAGE_ACTIONS and conn.execute(
                 "SELECT 1 FROM help_events WHERE session_id=? AND page_no=? AND action=? LIMIT 1",
                 (state["id"],page_no,record)).fetchone():
@@ -333,7 +342,7 @@ async def get_page(request: Request, doc_id: int, page_no: int):
 
 @app.post("/api/documents")
 async def upload_document(request: Request):
-    from app.ingest import extract_pages
+    from app.ingest import MAX_TEXT_CHARS, extract_pages
     auth.check_csrf(request)
     user = auth.ensure_user(request)
     form = await request.form(max_files=30,max_fields=8,max_part_size=settings.max_upload_mb * 1024 * 1024)
@@ -348,11 +357,13 @@ async def upload_document(request: Request):
         raise HTTPException(422,"Выберите способ распознавания текста.")
     pasted = str(form.get("text","")).strip()
     pages, source_type, size = [], "text", len(pasted.encode())
+    text_size = 0
     try:
         if size > settings.max_upload_mb * 1024 * 1024:
             raise HTTPException(413,f"Общий размер текста и файлов не должен превышать {settings.max_upload_mb} МБ.")
         if pasted:
             pages.extend(await run_in_threadpool(extract_pages,"text.txt",pasted.encode()))
+            text_size += sum(map(len,pages))
         for file in files:
             if not hasattr(file,"read") or not file.filename:
                 continue
@@ -361,7 +372,11 @@ async def upload_document(request: Request):
             size += len(content)
             if size > settings.max_upload_mb * 1024 * 1024:
                 raise HTTPException(413,f"Общий размер файлов не должен превышать {settings.max_upload_mb} МБ.")
-            pages.extend(await run_in_threadpool(extract_pages,file.filename,content,ocr_provider))
+            extracted = await run_in_threadpool(extract_pages,file.filename,content,ocr_provider)
+            text_size += sum(map(len,extracted))
+            if text_size > MAX_TEXT_CHARS:
+                raise HTTPException(422,"Слишком много текста. Максимум — 300 000 символов на документ.")
+            pages.extend(extracted)
             if len(pages) > 100:
                 raise HTTPException(422,"За один раз можно загрузить до 100 страниц.")
             title = title or Path(file.filename).stem[:160]
@@ -418,6 +433,7 @@ class SelectionInput(BaseModel):
     sentence: str = Field(min_length=1,max_length=20000)
     paragraph: str = Field(min_length=1,max_length=30000)
     comment: str = Field(default="",max_length=1500)
+    adaptation_id: int | None = Field(default=None,gt=0)
 
 
 @app.post("/api/selection")
@@ -433,10 +449,26 @@ async def selection_action(request: Request, data: SelectionInput):
         row = conn.execute("SELECT raw_text FROM pages WHERE doc_id=? AND page_no=?", (data.doc_id,data.page_no)).fetchone()
     if not row:
         raise HTTPException(404,"Страница не найдена.")
+    text = row["raw_text"]
+    if data.adaptation_id is not None:
+        # The client identifies a saved, validated rewrite; it never supplies
+        # authoritative text. Public demo rewrites may be shared by readers.
+        with get_db() as conn:
+            saved = conn.execute(
+                "SELECT result FROM adaptations WHERE id=? AND doc_id=? AND page_no=? "
+                "AND scope='page' AND validated=1",
+                (data.adaptation_id,data.doc_id,data.page_no),
+            ).fetchone()
+        if not saved:
+            raise HTTPException(422,"Упрощённый текст изменился. Откройте страницу заново.")
+        adaptation = json.loads(saved["result"])
+        if adaptation.get("original") != text or not isinstance(adaptation.get("text"),str):
+            raise HTTPException(422,"Упрощённый текст изменился. Откройте страницу заново.")
+        text = adaptation["text"]
     start,end = data.selection.start,data.selection.end
-    if not start < end <= len(row["raw_text"]) or row["raw_text"][start:end] != data.selection.text:
+    if not start < end <= len(text) or text[start:end] != data.selection.text:
         raise HTTPException(422,"Выделение изменилось. Выделите фрагмент ещё раз.")
-    match = next((m for m in PARAGRAPH_RE.finditer(row["raw_text"])
+    match = next((m for m in PARAGRAPH_RE.finditer(text)
                   if m.start() <= start and m.start() + len(m.group().rstrip()) >= end),None)
     if match is None:
         raise HTTPException(422,"Выделите текст внутри одного абзаца.")

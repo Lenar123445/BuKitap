@@ -13,6 +13,7 @@ import sqlite3
 import time
 import threading
 from typing import Any
+from weakref import WeakValueDictionary
 
 from . import analyze, morph
 from .config import settings
@@ -26,6 +27,9 @@ PAGE_GENERATION_TIMEOUT = 65
 SELECTION_GENERATION_TIMEOUT = 60
 _embedding_lock = threading.RLock()
 _vector_cache = OrderedDict()
+# Locks exist only while a caller owns or waits for one. Include the event loop so
+# application lifespans and tests never reuse an asyncio primitive from another loop.
+_page_locks = WeakValueDictionary()
 
 
 @lru_cache(maxsize=2)
@@ -577,8 +581,8 @@ BLOCK_CHARS = 420
 def _blocks(text: str) -> list["_Span"]:
     """Units the model can actually rewrite in one answer.
 
-    Paragraphs first; a paragraph without blank lines can still be a whole poem, so a long one is
-    cut at line boundaries. Offsets stay those of the page, because every gloss is placed by them.
+    Prefer line and sentence boundaries, then spaces for long prose sentences.
+    Offsets stay those of the page, including separators omitted from model input.
     """
     units: list[_Span] = []
     for paragraph in re.finditer(r"[^\n]+(?:\n(?!\n)[^\n]+)*", text):
@@ -586,17 +590,27 @@ def _blocks(text: str) -> list["_Span"]:
         if len(body) <= BLOCK_CHARS:
             units.append(_Span(base, body))
             continue
-        start = None
-        for line in re.finditer(r"[^\n]*(?:\n|$)", body):
-            if not line.group().strip():
-                continue
-            if start is None:
-                start = line.start()
-            if line.end() - start >= BLOCK_CHARS:
-                units.append(_Span(base + start, body[start:line.end()].rstrip("\n")))
-                start = None
-        if start is not None:
-            units.append(_Span(base + start, body[start:].rstrip("\n")))
+        start = 0
+        while start < len(body):
+            while start < len(body) and body[start].isspace():
+                start += 1
+            if start == len(body):
+                break
+            end = min(start + BLOCK_CHARS, len(body))
+            if end < len(body):
+                window = body[start:end + 1]
+                newline = window.rfind("\n")
+                sentences = list(re.finditer(r'[.!?…][»”")\]]*\s+', window))
+                spaces = list(re.finditer(r"\s+", window))
+                if newline > 0:
+                    end = start + newline
+                elif sentences:
+                    end = start + sentences[-1].start() + len(sentences[-1].group().rstrip())
+                elif spaces:
+                    end = start + spaces[-1].start()
+            value = body[start:end].rstrip()
+            units.append(_Span(base + start, value))
+            start = end
     return units
 
 
@@ -623,7 +637,7 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
         raise ValueError("Страница не найдена")
     text = row["raw_text"] or ""
     controls = knobs(state, comment)
-    cache_key = hashlib.sha256(json.dumps({"version": 6, "prompts": prompt_revision(),
+    cache_key = hashlib.sha256(json.dumps({"version": 7, "prompts": prompt_revision(),
                                           "text": text, "context": text, "comment": comment,
                                           "language_revision": language_revision(),
                                           "knobs": controls, "provider": effective_provider(),
@@ -633,20 +647,32 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
                                           "embedding_model": settings.embedding_model,
                                           "embeddings": getattr(settings, "embeddings_enabled", False)},
                                          ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    lock_key = (asyncio.get_running_loop(), str(settings.db_path), doc_id, page_no, cache_key)
+    lock = _page_locks.setdefault(lock_key, asyncio.Lock())
+    async with lock:
+        # A prefetch and a click can miss the cache together. Recheck after the
+        # first generation instead of issuing another expensive model request.
+        return await _adapt_page_result(doc_id, page_no, user_id, state, comment,
+                                        text, controls, cache_key, on_progress)
+
+
+async def _adapt_page_result(doc_id, page_no, user_id, state, comment,
+                             text, controls, cache_key, on_progress):
     with get_db() as conn:
         # One validated simplification per text, level and model serves every reader; user_id stays on the row.
-        cached = conn.execute("SELECT result, validated, created_at FROM adaptations WHERE doc_id = ? AND page_no = ? "
+        cached = conn.execute("SELECT id, result, validated, created_at FROM adaptations WHERE doc_id = ? AND page_no = ? "
                               "AND scope = 'page' AND knobs_hash = ? AND validated = 1 ORDER BY id DESC LIMIT 1",
                               (doc_id, page_no, cache_key)).fetchone()
         if cached is None:
             # A personal row may be an unvalidated fallback: recovery for this reader only.
-            cached = conn.execute("SELECT result, validated, created_at FROM adaptations WHERE doc_id = ? AND page_no = ? "
+            cached = conn.execute("SELECT id, result, validated, created_at FROM adaptations WHERE doc_id = ? AND page_no = ? "
                                   "AND user_id = ? AND scope = 'page' AND knobs_hash = ? ORDER BY id DESC LIMIT 1",
                                   (doc_id, page_no, user_id, cache_key)).fetchone()
     # Revisit failed online generations after a health interval, so recovery is visible.
     if cached and (cached["validated"] or effective_provider() == "mock" or time.time() - cached["created_at"] < 30):
         payload = json.loads(cached["result"])
         payload["cached"] = True
+        payload["adaptation_id"] = cached["id"]
         return payload
     original_analysis = await asyncio.to_thread(analyze.analyze_text, text)
     original_glosses, original_hints = await asyncio.to_thread(_hints, original_analysis, controls)
@@ -689,7 +715,13 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
     if timed_out:
         result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
     with get_db() as conn:
-        conn.execute("INSERT INTO adaptations (doc_id,page_no,user_id,scope,knobs_hash,comment,result,validated,fail_stage,created_at) "
-                     "VALUES (?,?,?,'page',?,?,?,?,?,?)", (doc_id, page_no, user_id, cache_key, comment,
-                      json.dumps(result, ensure_ascii=False), int(all_valid), result["fail_stage"], int(time.time())))
+        saved = conn.execute("INSERT INTO adaptations (doc_id,page_no,user_id,scope,knobs_hash,comment,result,validated,fail_stage,created_at) "
+                     "SELECT ?,?,?,'page',?,?,?,?,?,? WHERE EXISTS ("
+                     "SELECT 1 FROM pages WHERE doc_id=? AND page_no=? AND COALESCE(raw_text,'')=?)",
+                     (doc_id, page_no, user_id, cache_key, comment,
+                      json.dumps(result, ensure_ascii=False), int(all_valid), result["fail_stage"], int(time.time()),
+                      doc_id, page_no, text))
+        if saved.rowcount == 0:
+            raise ValueError("Страница изменилась или была удалена.")
+        result["adaptation_id"] = saved.lastrowid
     return result
