@@ -67,6 +67,8 @@ class Settings:
     ai_model: str = field(default_factory=lambda: os.getenv("AI_MODEL", "deepseek/deepseek-v3.2").strip())
     ai_auth_scheme: str = field(default_factory=lambda: os.getenv("AI_AUTH_SCHEME", "Bearer").strip())
     ai_timeout: float = field(default_factory=lambda: float(os.getenv("AI_TIMEOUT", "60")))
+    # Route the cloud model through HTTPS_PROXY from the environment (OpenRouter geo-blocks some regions).
+    ai_trust_proxy: bool = field(default_factory=lambda: os.getenv("AI_TRUST_PROXY", "false").lower() == "true")
 
 
 settings = Settings()

@@ -100,7 +100,8 @@ def get_provider() -> ResilientProvider:
         if ai_active():
             try:
                 primary = CloudProvider(settings.ai_base_url, settings.ai_model, settings.ai_api_token,
-                                        settings.ai_timeout, auth_scheme=settings.ai_auth_scheme)
+                                        settings.ai_timeout, auth_scheme=settings.ai_auth_scheme,
+                                        trust_env=settings.ai_trust_proxy)
             except ValueError as exc:
                 logger.warning("Cloud model is enabled but unusable, staying offline: %s", exc)
         elif settings.llm_provider == "ollama":
