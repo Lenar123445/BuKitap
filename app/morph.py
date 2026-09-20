@@ -52,6 +52,51 @@ def _executable() -> str | None:
     return installed or (str(local) if local.is_file() else None)
 
 
+def _generator_binary() -> Path | None:
+    """Use the generator shipped alongside the selected Tatar analyzer."""
+    analyzer = _binary()
+    if analyzer is None:
+        return None
+    generator = analyzer.with_name(analyzer.name.replace(".automorf.", ".autogen."))
+    return generator if generator != analyzer and generator.is_file() else None
+
+
+def generate_form(lemma: str, pos: str, tags: list[str], *, surface: str = "") -> str | None:
+    """Inflect one dictionary word locally, preserving the source capitalization.
+
+    Unsupported readings return ``None``. Apertium's ``#``/``@`` failure markers,
+    multiple alternatives and malformed lexical units must never become text.
+    This deliberately accepts single words only; it does not guess suffixes or
+    reinterpret analyses from a different morphology provider.
+    """
+    if (not isinstance(lemma, str) or not WORD_RE.fullmatch(lemma)
+            or not isinstance(pos, str) or not re.fullmatch(r"[a-z]+", pos)
+            or not isinstance(tags, (list, tuple))
+            or any(not isinstance(tag, str) or not re.fullmatch(r"<[a-z0-9_]+>", tag) for tag in tags)):
+        return None
+    binary = _generator_binary()
+    executable = _executable()
+    if binary is None or executable is None:
+        return None
+    try:
+        result = subprocess.run(
+            [executable, "-g", str(binary)],
+            input=f"^{lemma}<{pos}>{''.join(tags)}$",
+            capture_output=True, text=True, encoding="utf-8", timeout=5,
+            check=True, env=_process_env(),
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    generated = result.stdout.strip()
+    if not WORD_RE.fullmatch(generated):
+        return None
+    if surface.isupper():
+        return generated.upper()
+    if surface[:1].isupper():
+        return generated[:1].upper() + generated[1:]
+    return generated
+
+
 def _process_env() -> dict[str, str]:
     environment = os.environ.copy()
     library = LOCAL_RUNTIME / "usr/lib/x86_64-linux-gnu"
@@ -179,113 +224,70 @@ def parse_tugantel(
     units: list[tugantel.Unit],
     text: str,
 ) -> list[Token]:
-    """
-    Convert Tugan Tel units into the common Token format
-    used by the rest of the application.
-    """
+    """Convert Tugan Tel units and resolve ambiguous readings using the lexicon.
 
-    tokens: list[Token] = []
+    Tugan Tel can return several analyses for one surface form.  Prefer a reading
+    that exists in our lexicon, then the morphologically simpler reading, then the
+    more frequent lemma.  API order is only the final tie-breaker.
+    """
+    parsed = []
+    pairs = set()
     cursor = 0
 
     for unit in units:
-        # Tugan Tel иногда меняет регистр:
-        #
-        # вход:  Әсәрләре
-        # ответ: әсәрләре
-        #
-        # Поэтому обычный text.find() здесь нельзя использовать.
-        match = re.search(
-            re.escape(unit.surface),
-            text[cursor:],
-            flags=re.IGNORECASE,
-        )
-
+        match = re.search(re.escape(unit.surface), text[cursor:], flags=re.IGNORECASE)
         if match is None:
             continue
-
         start = cursor + match.start()
         end = cursor + match.end()
-
         cursor = end
+        surface = text[start:end]
+        if not WORD_RE.search(surface):
+            continue
+        readings = list(unit.readings)
+        for reading in readings:
+            if reading.lemma and reading.pos:
+                pairs.add((reading.lemma, reading.pos))
+        parsed.append((surface, start, end, readings))
 
-        original_surface = text[start:end]
-
-        if not WORD_RE.search(original_surface):
+    entries = lookup_many(pairs) if any(len(item[3]) > 1 for item in parsed) else {}
+    tokens: list[Token] = []
+    for surface, start, end, readings in parsed:
+        if not readings:
+            tokens.append(Token(surface, None, None, [], True, False, start, end))
             continue
 
-        if not unit.readings:
-            tokens.append(
-                Token(
-                    surface=original_surface,
-                    lemma=None,
-                    pos=None,
-                    tags=[],
-                    unknown=True,
-                    ambiguous=False,
-                    start=start,
-                    end=end,
-                )
-            )
-
-            continue
-
-        # Tugan Tel сам возвращает варианты в определённом порядке.
-        #
-        # Пока берём первый анализ, но обязательно сохраняем
-        # ambiguous=True, если вариантов больше одного.
-        #
-        # Контекстное снятие омонимии можно сделать отдельным
-        # следующим этапом.
-        reading = unit.readings[0]
-
-        tokens.append(
-            Token(
-                surface=original_surface,
-                lemma=reading.lemma,
-                pos=reading.pos,
-                tags=reading.tags,
-                unknown=False,
-                ambiguous=len(unit.readings) > 1,
-                start=start,
-                end=end,
-            )
+        indexed = list(enumerate(readings))
+        _, reading = min(
+            indexed,
+            key=lambda item: (
+                0 if (item[1].lemma, item[1].pos) in entries else 1,
+                len(item[1].tags),
+                entries.get((item[1].lemma, item[1].pos), {}).get("freq_rank") or 10**12,
+                item[0],
+            ),
         )
+        tokens.append(Token(
+            surface=surface,
+            lemma=reading.lemma,
+            pos=reading.pos,
+            tags=reading.tags,
+            unknown=False,
+            ambiguous=len(readings) > 1,
+            start=start,
+            end=end,
+        ))
 
-    # Если Tugan Tel по какой-то причине пропустил слово,
-    # оно не должно исчезать из UI.
-    covered = {
-        (token.start, token.end)
-        for token in tokens
-    }
-
+    # A skipped or malformed unit must not silently disappear from the UI.
+    covered = {(token.start, token.end) for token in tokens}
     for match in WORD_RE.finditer(text):
         if (match.start(), match.end()) in covered:
             continue
-
-        if any(
-            token.start <= match.start()
-            and token.end >= match.end()
-            for token in tokens
-        ):
+        if any(token.start <= match.start() and token.end >= match.end() for token in tokens):
             continue
+        tokens.append(Token(match.group(), None, None, [], True, False, match.start(), match.end()))
 
-        tokens.append(
-            Token(
-                surface=match.group(),
-                lemma=None,
-                pos=None,
-                tags=[],
-                unknown=True,
-                ambiguous=False,
-                start=match.start(),
-                end=match.end(),
-            )
-        )
-
-    return sorted(
-        tokens,
-        key=lambda token: token.start,
-    )
+    return sorted(tokens, key=lambda token: token.start)
 
 
 def _fixture_analysis(text: str) -> list[Token]:
@@ -301,6 +303,43 @@ def _fixture_analysis(text: str) -> list[Token]:
             tags, not known, False, match.start(), match.end(),
         ))
     return tokens
+
+
+class ApertiumUnavailableError(RuntimeError):
+    """Raised when deterministic local Apertium analysis cannot be produced."""
+
+
+def analyze_apertium(text: str) -> list[Token]:
+    """Analyze with local Apertium only, without mutating global provider status.
+
+    Validation uses this path so repeated checks do not depend on the external
+    Tugan Tel response or on process-wide provider state.
+    """
+    if not text.strip():
+        return []
+
+    binary = _binary()
+    executable = _executable()
+    if not binary or not executable:
+        raise ApertiumUnavailableError("Local Apertium is unavailable")
+
+    try:
+        escaped = re.sub(r"([\\\[\]{}^$/@<>])", r"\\\1", text)
+        result = subprocess.run(
+            [executable, "-w", str(binary)],
+            input=escaped,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            check=True,
+            env=_process_env(),
+        )
+        if WORD_RE.search(text) and not UNIT_RE.search(result.stdout):
+            raise ValueError("Empty Apertium analysis")
+        return parse_stream(result.stdout, text)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise ApertiumUnavailableError(f"Apertium:{type(exc).__name__}") from exc
 
 
 def analyze(text: str) -> list[Token]:
@@ -357,58 +396,13 @@ def analyze(text: str) -> list[Token]:
     # 2. FALLBACK: local Apertium
     # ---------------------------------------------------
 
-    binary = _binary()
-    executable = _executable()
-
-    if binary and executable:
-        try:
-            escaped = re.sub(
-                r"([\\\[\]{}^$/@<>])",
-                r"\\\1",
-                text,
-            )
-
-            result = subprocess.run(
-                [
-                    executable,
-                    "-w",
-                    str(binary),
-                ],
-                input=escaped,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=15,
-                check=True,
-                env=_process_env(),
-            )
-
-            if (
-                WORD_RE.search(text)
-                and not UNIT_RE.search(result.stdout)
-            ):
-                raise ValueError(
-                    "Empty Apertium analysis"
-                )
-
-            tokens =  parse_stream(
-                result.stdout,
-                text,
-            )
-
-            _last_provider = "apertium"
-
-            return tokens
-
-        except (
-            OSError,
-            subprocess.SubprocessError,
-            ValueError,
-        ) as exc:
-
-            _last_error = (
-                f"Apertium:{type(exc).__name__}"
-            )            
+    try:
+        tokens = analyze_apertium(text)
+        _last_error = None
+        _last_provider = "apertium"
+        return tokens
+    except ApertiumUnavailableError as exc:
+        _last_error = str(exc)
 
     # ---------------------------------------------------
     # 3. LAST RESORT: fixtures
@@ -422,18 +416,55 @@ def explain(text: str) -> dict:
     tokens = analyze(text)
     entries = lookup_many((token.lemma, token.pos) for token in tokens if not token.unknown)
     tags = list(dict.fromkeys(tag for token in tokens for tag in token.tags))
+    pos_tags = [f"<{token.pos}>" for token in tokens if token.pos]
+    rule_tags = list(dict.fromkeys([*tags, *pos_tags]))
     with get_db() as db:
         rules = {row["tag"]: dict(row) for row in db.execute(
             "SELECT * FROM morph_rules WHERE tag IN (SELECT value FROM json_each(?))",
-            (json.dumps(tags),),
-        )} if tags else {}
+            (json.dumps(rule_tags),),
+        )} if rule_tags else {}
     result = []
     for token in tokens:
         item = asdict(token)
         item["lemma_ru"] = entries.get((token.lemma, token.pos), {}).get("translation_ru")
         breakdown = []
         if not token.unknown:
-            breakdown.append({"part": token.lemma, "title": "Словарная форма", "note": item["lemma_ru"] or "", "example": ""})
+            breakdown.append({
+                "part": token.lemma,
+                "title": "Лемма",
+                "note": item["lemma_ru"] or "",
+                "example": "",
+                "kind": "lemma",
+            })
+
+            # POS is stored separately from morphology tags.  For an
+            # uninflected word (for example a postposition such as "турында")
+            # there may be no suffix tags at all, which used to leave the learner
+            # with only the lemma.  If our rule table has an explanation for the
+            # analyzer's POS, show it as a normal learner-facing card.
+            if not token.tags and token.pos:
+                pos_tag = f"<{token.pos}>"
+                pos_rule = rules.get(pos_tag)
+                if pos_rule:
+                    pos_note = " ".join(filter(None, [
+                        pos_rule.get("explanation_ru"),
+                        pos_rule.get("harmony_note"),
+                    ]))
+                    if token.lemma and item["lemma_ru"]:
+                        pos_example = f'{token.lemma} — {item["lemma_ru"]}'
+                    else:
+                        pos_example = " — ".join(filter(None, [
+                            pos_rule.get("example_tt"),
+                            pos_rule.get("example_ru"),
+                        ]))
+                    breakdown.append({
+                        "part": "",
+                        "tag": pos_tag,
+                        "title": pos_rule.get("title_ru") or "Часть речи",
+                        "note": pos_note,
+                        "example": pos_example,
+                        "kind": "pos",
+                    })
         # The analyzer supplies tags, not segmentation. Only show an actual suffix
         # when an allomorph from the rule table matches the right edge exactly.
         remaining = token.surface.casefold()
@@ -448,13 +479,44 @@ def explain(text: str) -> dict:
         for index, tag in enumerate(token.tags):
             rule = rules.get(tag)
             if not rule:
-                breakdown.append({"part": tag, "title": tag, "note": "Для этого тега пока нет словарного объяснения.", "example": ""})
+                breakdown.append({
+                    "part": "",
+                    "tag": tag,
+                    "title": "Грамматическая характеристика",
+                    "note": "Описание этой характеристики пока не добавлено.",
+                    "example": "",
+                    "kind": "rule",
+                    "missing": True,
+                })
                 continue
             note = " ".join(filter(None, [rule.get("explanation_ru"), rule.get("harmony_note")]))
+            allomorphs = (rule.get("allomorphs") or "").strip()
+            # Technical/lexical tags such as <tv>, <ant>, <m>, <f> are useful
+            # for the analyzer but should not be shown to the learner as if they
+            # were visible morphemes.  Show a part only when we actually matched
+            # a suffix or the rule describes a visible allomorph.
+            visible_part = parts.get(index) or allomorphs
+
+            category = (rule.get("category") or "").casefold()
+            lexical_tag = not allomorphs and category in {
+                "часть речи",
+                "имя собственное",
+                "местоимение",
+                "синтаксическая функция",
+                "служебная метка",
+            }
+            if lexical_tag and token.lemma and item["lemma_ru"]:
+                example = f'{token.lemma} — {item["lemma_ru"]}'
+            else:
+                example = " — ".join(filter(None, [rule.get("example_tt"), rule.get("example_ru")]))
+
             breakdown.append({
-                "part": parts.get(index) or rule.get("allomorphs") or tag,
-                "tag": tag, "title": rule.get("title_ru") or tag, "note": note,
-                "example": " — ".join(filter(None, [rule.get("example_tt"), rule.get("example_ru")])),
+                "part": visible_part,
+                "tag": tag,
+                "title": rule.get("title_ru") or "Грамматическая помета",
+                "note": note,
+                "example": example,
+                "kind": "rule",
             })
         item["breakdown"] = breakdown
         result.append(item)

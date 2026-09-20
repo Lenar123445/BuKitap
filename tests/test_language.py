@@ -5,7 +5,7 @@ from dataclasses import asdict
 
 import pytest
 
-from app import analyze, ingest, lexicon, morph, translate
+from app import analyze, ingest, lexicon, morph, translate, tugantel
 from app.config import settings
 from app.db import get_db, init_db
 
@@ -133,8 +133,81 @@ def test_morphology_uses_rule_table_without_inventing_explanations(language_db, 
     assert token["lemma_ru"] == "книга"
     assert token["breakdown"][1]["part"] == "-лар"
     assert token["breakdown"][1]["note"] == "Предметов несколько."
-    assert token["breakdown"][2]["title"] == "<missing>"
+    assert token["breakdown"][2]["title"] == "Грамматическая характеристика"
+    assert token["breakdown"][2]["part"] == ""
+    assert token["breakdown"][2]["tag"] == "<missing>"
 
+
+def test_morphology_hides_raw_technical_tag_and_labels_lemma(language_db, monkeypatch):
+    monkeypatch.setattr(
+        morph,
+        "analyze",
+        lambda _: [morph.Token("язылган", "яз", "v", ["<tv>", "<pass>", "<gpr_past>"], False, False, 0, 7)],
+    )
+    with get_db() as db:
+        db.execute(
+            """INSERT OR REPLACE INTO lexicon(lemma,pos,level,translation_ru,source,updated_at)
+               VALUES('яз','v',1,'писать','test',0)"""
+        )
+        db.executemany(
+            """INSERT OR REPLACE INTO morph_rules(tag,category,title_ru,allomorphs,explanation_ru)
+               VALUES(?,?,?,?,?)""",
+            [
+                ("<tv>", "часть речи", "Переходный глагол", "", "Глагол может иметь прямой объект."),
+                ("<pass>", "залог", "Страдательный залог", "-ыл / -ел / -л", "Действие совершается над предметом или лицом."),
+                ("<gpr_past>", "время", "Прошедшая форма на -ган/-гән", "-ган / -гән / -кан / -кән", "В зависимости от контекста форма может быть сказуемым или причастием."),
+            ],
+        )
+    token = morph.explain("язылган")["tokens"][0]
+    assert token["breakdown"][0]["title"] == "Лемма"
+    tv = next(item for item in token["breakdown"] if item.get("tag") == "<tv>")
+    assert tv["part"] == ""
+    assert tv["title"] == "Переходный глагол"
+    assert tv["example"] == "яз — писать"
+    past = next(item for item in token["breakdown"] if item.get("tag") == "<gpr_past>")
+    assert past["part"] == "-ган"
+    assert "причаст" in past["note"].casefold()
+
+
+
+def test_morphology_shows_pos_card_for_uninflected_word(language_db, monkeypatch):
+    monkeypatch.setattr(
+        morph,
+        "analyze",
+        lambda _: [morph.Token("турында", "турында", "post", [], False, False, 0, 7)],
+    )
+    with get_db() as db:
+        db.execute(
+            """INSERT OR REPLACE INTO lexicon(lemma,pos,level,translation_ru,source,updated_at)
+               VALUES('турында','post',1,'о','test',0)"""
+        )
+        db.execute(
+            """INSERT OR REPLACE INTO morph_rules(tag,category,title_ru,allomorphs,explanation_ru,example_tt,example_ru)
+               VALUES('<post>','часть речи','Послелог','','Служебное слово после существительного.','китап турында','о книге')"""
+        )
+    token = morph.explain("турында")["tokens"][0]
+    pos = next(item for item in token["breakdown"] if item.get("kind") == "pos")
+    assert pos["tag"] == "<post>"
+    assert pos["part"] == ""
+    assert pos["title"] == "Послелог"
+    assert pos["example"] == "турында — о"
+
+
+def test_nom_rule_explains_zero_ending(language_db, monkeypatch):
+    monkeypatch.setattr(
+        morph,
+        "analyze",
+        lambda _: [morph.Token("китап", "китап", "n", ["<nom>"], False, False, 0, 5)],
+    )
+    with get_db() as db:
+        db.execute(
+            """INSERT OR REPLACE INTO morph_rules(tag,category,title_ru,allomorphs,explanation_ru)
+               VALUES('<nom>','падеж','Основной падеж','∅','Нулевое окончание: отдельного суффикса нет.')"""
+        )
+    token = morph.explain("китап")["tokens"][0]
+    nom = next(item for item in token["breakdown"] if item.get("tag") == "<nom>")
+    assert nom["part"] == "∅"
+    assert "нулевое окончание" in nom["note"].casefold()
 
 def test_translation_uses_context_and_directional_cache(language_db):
     translate.FIXTURES_PATH.write_text(json.dumps({"Китап матур.": "Книга красивая."}), encoding="utf-8")
@@ -231,3 +304,48 @@ def test_real_tatar_ocr_image_and_scanned_pdf_when_installed(language_db, format
     assert len(pages) == 1
     assert "Әминә китап укый" in pages[0]
     assert "чәчәкләр үсә" in pages[0]
+
+
+def test_yandex_ocr_request_and_response(language_db, monkeypatch):
+    import io
+    import json
+    import httpx
+    from PIL import Image
+    from app import ocr
+
+    monkeypatch.setattr(settings, "yandex_vision_api_key", "")
+    monkeypatch.setattr(settings, "yandex_api_key", "test-key")
+    monkeypatch.setattr(settings, "yandex_folder_id", "folder")
+    captured = {}
+
+    def handler(request: httpx.Request):
+        captured["authorization"] = request.headers.get("Authorization")
+        captured["folder"] = request.headers.get("x-folder-id")
+        captured["logging"] = request.headers.get("x-data-logging-enabled")
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"result": {"textAnnotation": {"fullText": "Әминә китап укый."}}})
+
+    image = Image.new("RGB", (100, 100), "white")
+    result = ocr.recognize(image, transport=httpx.MockTransport(handler))
+    assert result == "Әминә китап укый."
+    assert captured["authorization"] == "Api-Key test-key"
+    assert captured["folder"] == "folder"
+    assert captured["logging"] == "false"
+    assert captured["body"]["languageCodes"] == ["tt", "ru"]
+    assert captured["body"]["model"] == "page"
+    assert captured["body"]["mimeType"].startswith("image/")
+
+
+def test_tugantel_ambiguity_prefers_known_frequent_lexicon_reading(monkeypatch):
+    units = [tugantel.Unit("бар", [
+        tugantel.Reading("бар", "mod", []),
+        tugantel.Reading("бар", "n", ["<sg>"]),
+        tugantel.Reading("бар", "v", ["<imp>"]),
+    ])]
+    monkeypatch.setattr(morph, "lookup_many", lambda pairs: {
+        ("бар", "n"): {"freq_rank": 100},
+        ("бар", "v"): {"freq_rank": 500},
+    })
+    token = morph.parse_tugantel(units, "бар")[0]
+    assert token.lemma == "бар" and token.pos == "n"
+    assert token.ambiguous

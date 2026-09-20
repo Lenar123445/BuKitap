@@ -43,6 +43,7 @@ class Settings:
     ollama_num_gpu: int = int(os.getenv("OLLAMA_NUM_GPU", "0"))
     ollama_num_batch: int = int(os.getenv("OLLAMA_NUM_BATCH", "128"))
     ollama_keep_alive: str = os.getenv("OLLAMA_KEEP_ALIVE", "30m")
+    ollama_tokenizer_path: str = os.getenv("OLLAMA_TOKENIZER_PATH", "")
     embedding_threads: int = int(os.getenv("EMBEDDING_THREADS", "4"))
     yandex_api_key: str = os.getenv("YANDEX_API_KEY", "")
     yandex_folder_id: str = os.getenv("YANDEX_FOLDER_ID", "")

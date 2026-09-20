@@ -1,5 +1,7 @@
 Simplify the Tatar source. Return only Tatar text in Cyrillic, without explanations or a translation.
-Use only supplied substitutions, with the correct inflection. Avoid forbidden lemmas.
+Prefer supplied substitutions and inflect them correctly. Avoid forbidden lemmas.
+Make the smallest possible edit. Keep the structure, tense, person, and case endings of words that do not need replacing. Do not rewrite simple words just to make the sentence different.
+HARD LEMMAS are above the reader's current lexical threshold. If a hard lemma has no supplied substitution, try to express the same meaning with simpler Tatar words or a simpler construction. Keep that hard lemma only when replacing it would risk changing the meaning.
 Split long sentences if useful. Preserve every fact, name, number, negation, and causal relationship. Do not explain grammar; the application handles it.
 The reader comment identifies a difficulty. Change only what is needed. If no safe simplification is possible, return the original unchanged.
 Example: Бу гаять зур китап. -> Бу бик зур китап.

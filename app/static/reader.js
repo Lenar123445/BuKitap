@@ -368,13 +368,20 @@
     for (const token of tokens) {
       const entry = create('div', 'morph-entry');
       const heading = create('h3', 'morph-heading', token.surface);
-      if (token.lemma_ru) heading.append(create('small', '', token.lemma_ru));
       entry.append(heading);
+      if (!token.unknown && token.lemma) {
+        const lemma = create('p', 'morph-lemma');
+        lemma.append(create('span', 'morph-lemma-label', 'Лемма: '), create('strong', '', token.lemma));
+        if (token.lemma_ru) lemma.append(document.createTextNode(` — ${token.lemma_ru}`));
+        entry.append(lemma);
+      }
       if (token.unknown) entry.append(create('p', 'drawer-caption', 'Для этой формы нет надёжного разбора в словаре.'));
       const parts = create('div', 'morph-parts');
       for (const part of token.breakdown || []) {
+        if (part.kind === 'lemma') continue;
         const item = create('div', 'morph-part');
-        item.append(create('strong', '', part.part || part.tag || ''), create('b', '', part.title || part.role || part.tag || ''));
+        if (part.part) item.append(create('strong', '', part.part));
+        item.append(create('b', '', part.title || part.role || 'Грамматическая помета'));
         if (part.note) item.append(create('p', '', part.note));
         if (part.example) item.append(create('small', '', part.example));
         parts.append(item);
@@ -389,7 +396,19 @@
     const adapted = result.adaptation || result;
     if (adapted.text) body.append(create('p', 'drawer-adapted-text', adapted.text));
     body.append(glossNodes(adapted.glosses, adapted.morph_hints));
-    body.append(create('p', 'drawer-caption', adapted.request_mode === 'targeted' ? 'Подсказки подобраны с учётом вашего комментария.' : adapted.validated ? 'Более простой вариант с сохранением смысла.' : 'Исходный фрагмент с подсказками к словам и формам.'));
+    const reasons = {
+      busy: 'Модель сейчас занята. Повторите упрощение через несколько секунд.',
+      context_limit: 'Для этого запроса слишком много текста. Выделите более короткий фрагмент.',
+      incomplete: 'Модель не завершила упрощение. Исходный фрагмент сохранён.',
+      unavailable: 'Модель недоступна. Показан исходный фрагмент с подсказками.'
+    };
+    const message = adapted.message || reasons[adapted.reason_code] || (adapted.validated
+      ? 'Более простой вариант с сохранением смысла.' : 'Исходный фрагмент с подсказками к словам и формам.');
+    const status = create('p', 'drawer-caption adaptation-status', message);
+    status.setAttribute('role', 'status');
+    if (adapted.reason_code) status.dataset.reason = adapted.reason_code;
+    body.append(status);
+    if (adapted.request_mode === 'targeted') body.append(create('p', 'drawer-caption', 'Подсказки подобраны с учётом вашего комментария.'));
     if (adapted.comment_explanation) body.append(create('p', 'drawer-caption', adapted.comment_explanation));
   }
   async function selectionAction(action, comment = '', selection = activeSelection) {

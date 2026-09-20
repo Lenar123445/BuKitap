@@ -9,15 +9,15 @@ import hashlib
 import json
 import math
 import re
-from statistics import median
 import time
 import threading
 from typing import Any
 
-from . import analyze
+from . import analyze, morph
 from .config import settings
 from .db import get_db, language_revision
 from .llm.factory import ai_host, effective_model, effective_provider, get_provider
+from .llm.base import LLMUnavailable
 from .llm.prompts import prompt, prompt_revision
 from .scoring import knobs
 
@@ -96,14 +96,76 @@ def _numbers(text: str, tokens: list[dict[str, Any]]) -> Counter:
     return Counter(values)
 
 
+def _difficulty_excess(tokens: list[dict[str, Any]], threshold: float) -> float:
+    """Total lexical difficulty above the reader's current threshold."""
+    total = 0.0
+    for token in tokens:
+        level = token.get("level")
+        if level is None:
+            level = 6  # Missing dictionary coverage is not evidence of an easy word.
+        total += max(0.0, float(level) - float(threshold))
+    return total
+
+
+def _dictionary_candidate(analysis: dict, threshold: float | None = None) -> str | None:
+    """Inflect approved synonyms locally; never turn a broader concept into a synonym."""
+    from .lexicon import simplifications
+    tokens = [t for t in _tokens(analysis) if t.get("lemma") and t.get("pos") != "np"
+              and (threshold is None or float(t.get("level") or 6) > threshold)]
+    mappings = simplifications([(t["lemma"], t["pos"]) for t in tokens], synonyms_only=True)
+    source = analysis["text"]
+    replacements = []
+    for token in tokens:
+        mapping = mappings.get((token["lemma"], token["pos"]))
+        if not mapping:
+            continue
+        if morph.generate_form(token["lemma"], token["pos"], token["tags"], surface=token["surface"]) != token["surface"]:
+            continue  # Compound/unsupported readings must round-trip before substitution.
+        form = morph.generate_form(mapping["simple_lemma"], token["pos"], token["tags"], surface=token["surface"])
+        if form and form != token["surface"]:
+            replacements.append((token["start"], token["end"], form))
+    if not replacements:
+        return None
+    for start, end, form in reversed(replacements):
+        source = source[:start] + form + source[end:]
+    return source
+
+
+def _context_pair(original: str, candidate: str, context: str, start: int | None):
+    if not context or context == original:
+        return None
+    # An offset from the stored page disambiguates repeated words in one paragraph.
+    if start is None:
+        if context.count(original) != 1:
+            return None
+        start = context.find(original)
+    if start < 0 or context[start:start + len(original)] != original:
+        return None
+    left = context[max(0, start - 180):start]
+    right = context[start + len(original):start + len(original) + 180]
+    return left + original + right, left + candidate + right
+
+
 def validate(original: str, candidate: str, forbidden: set[str] | None = None,
-             original_analysis: dict[str, Any] | None = None) -> tuple[bool, int | None, str]:
-    """Ordered validation. A missing semantic model is an explicit failure."""
-    before = original_analysis or analyze.analyze_text(original)
-    after = analyze.analyze_text(candidate)
+             original_analysis: dict[str, Any] | None = None,
+             lexical_threshold: float = 3.0, *, context: str = "",
+             context_start: int | None = None) -> tuple[bool, int | None, str]:
+    """Ordered validation. A missing semantic model is an explicit failure.
+
+    Source and candidate are re-analysed with local Apertium so acceptance is
+    deterministic even when Tugan Tel returns different ambiguous readings.
+    ``original_analysis`` remains in the signature for compatibility with callers;
+    it is intentionally not used for validation gates.
+    """
+    try:
+        before = analyze.analyze_text_apertium(original)
+        after = analyze.analyze_text_apertium(candidate)
+    except morph.ApertiumUnavailableError:
+        return False, 1, "Локальный Apertium недоступен; безопасную проверку упрощения выполнить нельзя."
     source_tokens, output_tokens = _tokens(before), _tokens(after)
-    if after.get("morphology", {}).get("mode", "apertium") != "apertium":
-        return False, 1, "Полный морфологический анализатор недоступен; показан оригинал с подсказками."
+    if (before.get("morphology", {}).get("mode") != "apertium"
+            or after.get("morphology", {}).get("mode") != "apertium"):
+        return False, 1, "Локальный Apertium недоступен; безопасную проверку упрощения выполнить нельзя."
     if not output_tokens or sum(bool(t.get("unknown")) for t in output_tokens) / len(output_tokens) > 0.15:
         return False, 1, "Модель предложила слишком много нераспознанных слов."
     output_lemmas = {t.get("lemma", "").casefold() for t in output_tokens if t.get("lemma")}
@@ -115,17 +177,49 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
         return Counter(t["surface"] for t in tokens if t.get("pos") == "np" or "<np>" in t.get("tags", []))
     if names(source_tokens) != names(output_tokens):
         return False, 4, "В предложенном варианте изменились имена собственные."
-    similarity = semantic_similarity(original, candidate)
+    def negatives(tokens):
+        return sum("<neg>" in t.get("tags", []) or t["surface"].casefold() in {"түгел", "юк"} for t in tokens)
+    if negatives(source_tokens) != negatives(output_tokens):
+        return False, 3, "В предложенном варианте изменилось отрицание."
+    normalized_original = re.sub(r"\s+", " ", original.strip()).casefold()
+    normalized_candidate = re.sub(r"\s+", " ", candidate.strip()).casefold()
+    if normalized_candidate == normalized_original:
+        return False, 7, "Модель вернула исходный фрагмент без упрощения."
+    # Word embeddings are not calibrated like sentence embeddings. A known synonym
+    # with the exact locally generated inflection provides lexical evidence; context
+    # alone must never validate an arbitrary replacement of one word.
+    mapped = _dictionary_candidate(before) if len(source_tokens) <= 2 else None
+    proven_word = mapped is not None and mapped == candidate
+    contextual = _context_pair(original, candidate, context, context_start) if proven_word else None
+    similarity = semantic_similarity(*(contextual or (original, candidate)))
     if similarity is None:
         return False, 5, "Проверка сохранения смысла недоступна; показан исходный текст с подсказками."
-    if not math.isfinite(similarity) or similarity < 0.80:
+    if not math.isfinite(similarity) or (similarity < 0.80 and not (proven_word and contextual is None)):
         return False, 5, "Не удалось подтвердить сохранение смысла."
-    if not original or not 0.5 <= len(candidate) / len(original) <= 1.5:
+    if not original or (not proven_word and not 0.5 <= len(candidate) / len(original) <= 1.5):
         return False, 6, "Объём предложенного варианта слишком сильно изменился."
-    source_levels = [t.get("level") or 6 for t in source_tokens]
-    output_levels = [t.get("level") or 6 for t in output_tokens]
-    if not source_levels or median(source_levels) - median(output_levels) < 1:
-        return False, 7, "Предложенный вариант не стал заметно проще."
+
+    source_difficulty = _difficulty_excess(source_tokens, lexical_threshold)
+    output_difficulty = _difficulty_excess(output_tokens, lexical_threshold)
+    if source_difficulty > 0:
+        if output_difficulty >= source_difficulty:
+            return False, 7, "Предложенный вариант не стал заметно проще."
+    else:
+        # When every known word is already within the reader's threshold, lexical excess
+        # cannot prove an improvement. Stay conservative: accept only a measurable
+        # lexical reduction or a shorter formulation that does not introduce harder words.
+        source_levels = [float(t.get("level") or 6) for t in source_tokens]
+        output_levels = [float(t.get("level") or 6) for t in output_tokens]
+        if not source_levels or not output_levels:
+            return False, 7, "Не удалось подтвердить, что предложенный вариант проще."
+        source_mean = sum(source_levels) / len(source_levels)
+        output_mean = sum(output_levels) / len(output_levels)
+        source_max = max(source_levels)
+        output_max = max(output_levels)
+        lexical_improved = output_mean < source_mean and output_max <= source_max
+        structurally_shorter = len(output_tokens) < len(source_tokens) and output_max <= source_max
+        if not (lexical_improved or structurally_shorter):
+            return False, 7, "Предложенный вариант не стал заметно проще."
     return True, None, "Смысл и факты сохранены, сложность снижена."
 
 
@@ -160,64 +254,152 @@ def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dic
     return glosses, hints
 
 
-def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comment: str, context: str):
+def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comment: str, context: str,
+            *, selection: bool = False, context_start: int | None = None):
     from .lexicon import simplifications
 
     hard = {(t["lemma"], t["pos"]) for t in _tokens(analysis)
             if t.get("lemma") and t.get("pos") and float(t.get("level") or 6) > controls["lexical_threshold"]}
-    replacements = simplifications(list(hard)) if hard else {}
+    eligible = {(t["lemma"], t["pos"]) for t in _tokens(analysis) if t.get("lemma") and t.get("pos")} if selection else hard
+    replacements = simplifications(list(eligible), synonyms_only=True) if eligible else {}
+    # Every lemma above the reader threshold must be visible to the model. Only
+    # reviewed mappings are strict FORBIDDEN lemmas: those have a known safe
+    # replacement and stage 2 can enforce that the hard form disappeared.
+    hard_lemmas = {pair[0] for pair in hard}
     forbidden = {pair[0] for pair in replacements}
     pairs = ", ".join(f"{pair[0]} → {value['simple_lemma']}" for pair, value in replacements.items())
     system = prompt("simplify") + f" Split sentences longer than {controls['max_sentence_words']} words."
-    user = f"FORBIDDEN: {', '.join(sorted(forbidden)) or 'none'}\nSUBSTITUTIONS: {pairs or 'none'}\n"
+    if selection:
+        system += " Edit only SOURCE, the selected fragment. Return only its replacement; never return the surrounding context."
+        if len(_tokens(analysis)) == 1:
+            system += " SOURCE is a single word. Return only one simpler word in the same grammatical form."
+    user = (
+        f"HARD LEMMAS: {', '.join(sorted(hard_lemmas)) or 'none'}\n"
+        f"FORBIDDEN: {', '.join(sorted(forbidden)) or 'none'}\n"
+        f"SUBSTITUTIONS: {pairs or 'none'}\n"
+    )
     if comment.strip():
         user += f"READER DID NOT UNDERSTAND: {comment.strip()}\nChange only what this difficulty requires.\n"
     if context and context != text:
         # Only nearby context, without sending the same paragraph twice.
-        position = context.find(text)
-        nearby = (context[max(0, position - 180):position] + " […] " +
-                  context[position + len(text):position + len(text) + 180]
+        position = context_start if context_start is not None else context.find(text)
+        nearby = (context[max(0, position - 180):position + len(text) + 180]
                   if position >= 0 else context[:360])
-        user += f"CONTEXT (excerpt; do not include it in the answer): {nearby}\n"
+        user += f"CONTEXT (read-only; never output it): {nearby}\n"
     user += f"SOURCE: {text}"
     return system, user, forbidden
 
 
-async def adapt_text(text: str, state: dict[str, Any], comment: str = "", context: str = "") -> dict[str, Any]:
+def _selection_output(candidate: str, original: str, context: str, start: int | None) -> str:
+    """Recover a replacement only if the model kept ALL surrounding text verbatim."""
+    if not context or context == original:
+        return candidate
+    if start is None:
+        if context.count(original) != 1:
+            return candidate
+        start = context.find(original)
+    if start < 0 or context[start:start + len(original)] != original:
+        return candidate
+    prefix, suffix = context[:start], context[start + len(original):]
+    if (prefix or suffix) and candidate.startswith(prefix) and candidate.endswith(suffix):
+        end = len(candidate) - len(suffix) if suffix else len(candidate)
+        if end > len(prefix):
+            return candidate[len(prefix):end].strip()
+    return candidate
+
+
+GATE_FEEDBACK = {
+    1: "Use valid Tatar words and grammatical forms.",
+    2: "Replace the supplied forbidden lemma with its suggested synonym.",
+    3: "Preserve every number and every negation.",
+    4: "Preserve every proper name exactly.",
+    5: "Keep exactly the original meaning; do not add or remove facts.",
+    6: "Return only a replacement for SOURCE, never the surrounding context.",
+    7: "Use simpler words; a change of punctuation or equally difficult words is not simplification.",
+}
+
+
+async def adapt_text(text: str, state: dict[str, Any], comment: str = "", context: str = "", *,
+                     selection: bool = False, context_start: int | None = None,
+                     trace: list[dict] | None = None) -> dict[str, Any]:
     controls = knobs(state, comment)
-    analysis = await asyncio.to_thread(analyze.analyze_text, text)
+    # Prompt, hints, and validation must agree about lemmas. Local adaptation must
+    # also not depend on a remote morphology service before its inference timeout.
+    try:
+        analysis = await asyncio.to_thread(analyze.analyze_text_apertium, text)
+        full_morphology = True
+    except morph.ApertiumUnavailableError:
+        from dataclasses import asdict
+        tokens = [asdict(t) for t in morph._fixture_analysis(text)]
+        analysis = {"text": text, "tokens": tokens}
+        full_morphology = False
     glosses, morph_hints = await asyncio.to_thread(_hints, analysis, controls)
     result = {"text": text, "original": text, "mode": "gloss", "request_mode": controls["mode"],
               "validated": False, "fail_stage": None, "glosses": glosses, "morph_hints": morph_hints,
-              "knobs": controls, "message": "Исходный текст сохранён. Подсказки помогают понять сложные слова."}
+              "knobs": controls, "reason_code": "unchanged", "engine": "none", "attempts": 0,
+              "message": "Исходный текст сохранён. Подсказки помогают понять сложные слова."}
     if not text.strip():
         return result
-    system, user, forbidden = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context)
+    if not full_morphology:
+        result.update(fail_stage=1,reason_code="morphology_unavailable",
+                      message="Локальный Apertium недоступен. Показан исходный фрагмент.")
+        return result
+    system, user, forbidden = await asyncio.to_thread(_prompt, text, analysis, controls, comment, context,
+        selection=selection,context_start=context_start)
     provider = get_provider()
+
+    async def assess(candidate, engine):
+        valid, stage, message = await asyncio.to_thread(validate,text,candidate,forbidden,analysis,
+            controls["lexical_threshold"],context=context,context_start=context_start)
+        if trace is not None:
+            trace.append({"engine":engine,"candidate":candidate,"validated":valid,"fail_stage":stage,"message":message})
+        if valid:
+            updated = await asyncio.to_thread(analyze.analyze_text_apertium, candidate)
+            rewritten_glosses, rewritten_hints = await asyncio.to_thread(_hints, updated, controls)
+            result.update(text=candidate,mode=controls["mode"],validated=True,fail_stage=None,
+                          reason_code="simplified",engine=engine,message=message,
+                          glosses=rewritten_glosses,morph_hints=rewritten_hints)
+            if engine == "dictionary":
+                result["message"] = "Подобран более простой словарный синоним с сохранением формы слова."
+        else:
+            result.update(fail_stage=stage,reason_code="unchanged" if candidate == text else f"validation_{stage}",message=message)
+        return valid, stage
+
     try:
-        # A single selection must also return before the browser's 90-second timeout.
         async with asyncio.timeout(SELECTION_GENERATION_TIMEOUT):
+            # A reviewed one-word equivalence needs inflection, not free generation.
+            # This remains available while the LLM prepares background questions.
+            dictionary_candidate = await asyncio.to_thread(_dictionary_candidate,analysis,
+                None if selection else controls["lexical_threshold"])
+            if selection and len(_tokens(analysis)) == 1 and dictionary_candidate:
+                if (await assess(dictionary_candidate,"dictionary"))[0]:
+                    return result
             for attempt in range(2):
-                candidate = await provider.complete(system, user, max_tokens=512, temperature=0.2 if attempt == 0 else 0.0)
+                result["attempts"] += 1
+                candidate = await provider.complete(system,user,max_tokens=512,temperature=0.0,
+                                                    raise_on_error=True,wait_for_slot=45 if selection else None)
+                if trace is not None:
+                    trace.append({"engine":effective_provider(),"raw_output":candidate})
+                if selection:
+                    candidate = _selection_output(candidate.strip(),text,context,context_start)
                 if not candidate.strip():
-                    result["message"] = "Упрощение недоступно для этого запроса. Показан оригинал со словарными подсказками."
+                    result.update(reason_code="empty_output",message="Модель вернула пустой ответ. Показан исходный фрагмент.")
                     break
-                valid, stage, message = await asyncio.to_thread(validate, text, candidate, forbidden, analysis)
+                valid, stage = await assess(candidate,effective_provider())
                 if valid:
-                    # Assemble rewritten offsets before marking the result validated.
-                    updated = await asyncio.to_thread(analyze.analyze_text, candidate)
-                    rewritten_glosses, rewritten_hints = await asyncio.to_thread(_hints, updated, controls)
-                    result.update(text=candidate, mode=controls["mode"], validated=True, fail_stage=None,
-                                  message=message, glosses=rewritten_glosses, morph_hints=rewritten_hints)
                     break
-                result.update(fail_stage=stage, message=message)
                 if stage == 5 and not await asyncio.to_thread(semantic_available):
-                    # A second generation cannot repair missing infrastructure, and with a paid
-                    # provider it would spend a second request on an equally doomed candidate.
+                    result["reason_code"] = "embeddings_unavailable"
                     break
-                system += f" The previous attempt was rejected: {message} Fix exactly that cause and keep every original fact."
+                if dictionary_candidate and (await assess(dictionary_candidate,"dictionary"))[0]:
+                    break
+                if candidate == text and not forbidden:
+                    break
+                system += " Previous attempt rejected. " + GATE_FEEDBACK.get(stage, "Return only the simplified SOURCE.")
+    except LLMUnavailable as exc:
+        result.update(reason_code=exc.code,message=exc.message)
     except TimeoutError:
-        result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
+        result.update(reason_code="timeout",message="Модель не успела закончить упрощение за 60 секунд. Показан исходный фрагмент.")
     return result
 
 
@@ -228,7 +410,7 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
         raise ValueError("Страница не найдена")
     text = row["raw_text"] or ""
     controls = knobs(state, comment)
-    cache_key = hashlib.sha256(json.dumps({"version": 5, "prompts": prompt_revision(),
+    cache_key = hashlib.sha256(json.dumps({"version": 6, "prompts": prompt_revision(),
                                           "text": text, "context": text, "comment": comment,
                                           "language_revision": language_revision(),
                                           "knobs": controls, "provider": effective_provider(),

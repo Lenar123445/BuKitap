@@ -22,6 +22,32 @@ from app.db import get_db, init_db  # noqa: E402
 
 SEED = ROOT / "data/seeds/simple-groups.json"
 SOURCE = "simple-groups.json"
+MIRROR_SOURCE = "lexicon-level"
+
+
+def populate_simple_words() -> int:
+    """Mirror every current A1/A2 lexicon row into simple_words without changing lexicon review metadata."""
+    init_db()
+    with get_db() as conn:
+        rows = conn.execute(
+            """SELECT lemma,pos,level,translation_ru
+               FROM lexicon
+               WHERE level IN (1,2)
+               ORDER BY level, COALESCE(freq_rank, 2147483647), lemma, pos"""
+        ).fetchall()
+        for row in rows:
+            conn.execute(
+                """INSERT INTO simple_words(lemma,pos,level,translation_ru,source) VALUES(?,?,?,?,?)
+                   ON CONFLICT(lemma,pos) DO UPDATE SET
+                     level=excluded.level,
+                     translation_ru=COALESCE(excluded.translation_ru, simple_words.translation_ru),
+                     source=CASE
+                       WHEN simple_words.source='simple-groups.json' THEN simple_words.source
+                       ELSE excluded.source
+                     END""",
+                (row["lemma"], row["pos"], row["level"], row["translation_ru"], MIRROR_SOURCE),
+            )
+    return len(rows)
 
 
 def upsert_simple(conn, lemma: str, pos: str, level: int, translation: str | None) -> int:
@@ -97,22 +123,49 @@ def seed_candidates(conn) -> int:
     return len(rows)
 
 
+def generate_candidates() -> int:
+    """Create review-only M:1 candidates from exact Russian-gloss matches."""
+    init_db()
+    # Keep this command safe to run on a fresh database: targets must exist first.
+    populate_simple_words()
+    with get_db() as conn:
+        return seed_candidates(conn)
+
+
 def main() -> int:
     init_db()
+
+    if "--candidates" in sys.argv[1:]:
+        candidates = generate_candidates()
+        with get_db() as conn:
+            totals = conn.execute(
+                """SELECT (SELECT COUNT(*) FROM simple_words) AS simple,
+                          (SELECT COUNT(*) FROM lexicon WHERE simple_word_id IS NOT NULL) AS linked,
+                          (SELECT COUNT(*) FROM simplify) AS pairs"""
+            ).fetchone()
+        print(f"[simple] простых A1/A2 слов: {totals['simple']}")
+        print(f"[simple] кандидатов по общему переводу: {candidates}")
+        print(f"[simple] леммы со ссылкой на простое слово: {totals['linked']}; пар в simplify: {totals['pairs']}")
+        return 0
+
+    mirrored = populate_simple_words()
     data = json.loads(SEED.read_text(encoding="utf-8"))
     with get_db() as conn:
         words, links, skipped = seed_editorial(conn, data)
-        candidates = seed_candidates(conn)
         # Multiword expressions (дәү әни, игътибар белән) have no corpus frequency and sat at C2 by default,
         # which made every idiom the "hardest" word on the page. B1 is the editorial default until reviewed.
-        phrases = conn.execute("""UPDATE lexicon SET level=3, level_source='mwe-default', updated_at=?
-                                  WHERE lemma LIKE '% %' AND level_source='frequency-estimate'""",
-                               (int(time.time()),)).rowcount
-        totals = conn.execute("""SELECT (SELECT COUNT(*) FROM simple_words) AS simple,
-                                        (SELECT COUNT(*) FROM lexicon WHERE simple_word_id IS NOT NULL) AS linked,
-                                        (SELECT COUNT(*) FROM simplify) AS pairs""").fetchone()
-    print(f"[simple] простых слов: {words} загружено, всего {totals['simple']}")
-    print(f"[simple] редакторских связей: {links}; кандидатов по общему переводу: {candidates}")
+        phrases = conn.execute(
+            """UPDATE lexicon SET level=3, level_source='mwe-default', updated_at=?
+               WHERE lemma LIKE '% %' AND level_source='frequency-estimate'""",
+            (int(time.time()),),
+        ).rowcount
+        totals = conn.execute(
+            """SELECT (SELECT COUNT(*) FROM simple_words) AS simple,
+                      (SELECT COUNT(*) FROM lexicon WHERE simple_word_id IS NOT NULL) AS linked,
+                      (SELECT COUNT(*) FROM simplify) AS pairs"""
+        ).fetchone()
+    print(f"[simple] A1/A2 из lexicon: {mirrored}; редакторских простых слов: {words}; всего {totals['simple']}")
+    print(f"[simple] редакторских связей: {links}")
     print(f"[simple] леммы со ссылкой на простое слово: {totals['linked']}; пар в simplify: {totals['pairs']}")
     print(f"[simple] устойчивых выражений переведено с C2 на B1 по умолчанию: {phrases}")
     if skipped:
