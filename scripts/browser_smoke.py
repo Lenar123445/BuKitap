@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real desktop/mobile user flows against a temporary isolated database."""
 import io
+import json
 import os
 from pathlib import Path
 import socket
@@ -67,6 +68,25 @@ def exercise(base,database):
             expect(page.locator('#drawer-content')).to_contain_text(expected)
             if action=='morph': page.screenshot(path=str(artifacts/'reader-morph.png'),full_page=True)
             page.locator('#close-drawer').click()
+        # Exercise rendering separately from generation: an unchanged fragment must explain
+        # the specific failure, and a validated response must reach the selection drawer.
+        for validated, text, reason, message in [
+            (False, 'Китапханәдә', 'busy', 'Модель сейчас занята. Повторите чуть позже.'),
+            (True, 'Гади вариант', 'adapted', 'Сложность снижена.'),
+        ]:
+            payload = {'original':'Китапханәдә', 'text':text, 'validated':validated,
+                       'reason_code':reason, 'message':message, 'glosses':[], 'morph_hints':[]}
+            page.route('**/api/selection', lambda route:
+                       route.fulfill(status=200, content_type='application/json', body=json.dumps(payload)))
+            try:
+                word.click()
+                page.locator('[data-selection-action=simplify]').click()
+                expect(page.locator('#drawer-content .drawer-adapted-text')).to_have_text(text)
+                expect(page.locator('#drawer-content .adaptation-status')).to_have_text(message)
+                assert page.locator('#reading-text').inner_text() == original
+                page.locator('#close-drawer').click()
+            finally:
+                page.unroute('**/api/selection')
         word.click()
         page.locator('[data-selection-action=comment]').click()
         page.locator('#selection-comment').fill('Не понимаю этот суффикс')
@@ -120,6 +140,7 @@ def exercise(base,database):
         page.goto(base+'/register')
         page.locator('#login').fill('browser_reader')
         page.locator('#password').fill('browser-test-pass-123')
+        page.locator('[name=birth_year]').fill('1990')
         if page.locator('[name=placement_mode][value=manual]').count():
             page.locator('[name=placement_mode][value=manual]').check()
             page.locator('[name=level]').select_option('A2')

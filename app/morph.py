@@ -52,6 +52,51 @@ def _executable() -> str | None:
     return installed or (str(local) if local.is_file() else None)
 
 
+def _generator_binary() -> Path | None:
+    """Use the generator shipped alongside the selected Tatar analyzer."""
+    analyzer = _binary()
+    if analyzer is None:
+        return None
+    generator = analyzer.with_name(analyzer.name.replace(".automorf.", ".autogen."))
+    return generator if generator != analyzer and generator.is_file() else None
+
+
+def generate_form(lemma: str, pos: str, tags: list[str], *, surface: str = "") -> str | None:
+    """Inflect one dictionary word locally, preserving the source capitalization.
+
+    Unsupported readings return ``None``. Apertium's ``#``/``@`` failure markers,
+    multiple alternatives and malformed lexical units must never become text.
+    This deliberately accepts single words only; it does not guess suffixes or
+    reinterpret analyses from a different morphology provider.
+    """
+    if (not isinstance(lemma, str) or not WORD_RE.fullmatch(lemma)
+            or not isinstance(pos, str) or not re.fullmatch(r"[a-z]+", pos)
+            or not isinstance(tags, (list, tuple))
+            or any(not isinstance(tag, str) or not re.fullmatch(r"<[a-z0-9_]+>", tag) for tag in tags)):
+        return None
+    binary = _generator_binary()
+    executable = _executable()
+    if binary is None or executable is None:
+        return None
+    try:
+        result = subprocess.run(
+            [executable, "-g", str(binary)],
+            input=f"^{lemma}<{pos}>{''.join(tags)}$",
+            capture_output=True, text=True, encoding="utf-8", timeout=5,
+            check=True, env=_process_env(),
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    generated = result.stdout.strip()
+    if not WORD_RE.fullmatch(generated):
+        return None
+    if surface.isupper():
+        return generated.upper()
+    if surface[:1].isupper():
+        return generated[:1].upper() + generated[1:]
+    return generated
+
+
 def _process_env() -> dict[str, str]:
     environment = os.environ.copy()
     library = LOCAL_RUNTIME / "usr/lib/x86_64-linux-gnu"

@@ -393,7 +393,19 @@
     const adapted = result.adaptation || result;
     if (adapted.text) body.append(create('p', 'drawer-adapted-text', adapted.text));
     body.append(glossNodes(adapted.glosses, adapted.morph_hints));
-    body.append(create('p', 'drawer-caption', adapted.request_mode === 'targeted' ? 'Подсказки подобраны с учётом вашего комментария.' : adapted.validated ? 'Более простой вариант с сохранением смысла.' : 'Исходный фрагмент с подсказками к словам и формам.'));
+    const reasons = {
+      busy: 'Модель сейчас занята. Повторите упрощение через несколько секунд.',
+      context_limit: 'Для этого запроса слишком много текста. Выделите более короткий фрагмент.',
+      incomplete: 'Модель не завершила упрощение. Исходный фрагмент сохранён.',
+      unavailable: 'Модель недоступна. Показан исходный фрагмент с подсказками.'
+    };
+    const message = adapted.message || reasons[adapted.reason_code] || (adapted.validated
+      ? 'Более простой вариант с сохранением смысла.' : 'Исходный фрагмент с подсказками к словам и формам.');
+    const status = create('p', 'drawer-caption adaptation-status', message);
+    status.setAttribute('role', 'status');
+    if (adapted.reason_code) status.dataset.reason = adapted.reason_code;
+    body.append(status);
+    if (adapted.request_mode === 'targeted') body.append(create('p', 'drawer-caption', 'Подсказки подобраны с учётом вашего комментария.'));
     if (adapted.comment_explanation) body.append(create('p', 'drawer-caption', adapted.comment_explanation));
   }
   async function selectionAction(action, comment = '', selection = activeSelection) {

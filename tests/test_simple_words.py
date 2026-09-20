@@ -47,3 +47,31 @@ def test_exact_translation_candidates_are_review_only(tmp_path, monkeypatch):
         row = conn.execute("SELECT mapping_status,simple_word_id FROM lexicon WHERE lemma='комфортлы'").fetchone()
         assert row["mapping_status"] == "candidate" and row["simple_word_id"] is not None
     assert lexicon.simplifications([("комфортлы", "adj")]) == {}
+
+
+def test_fact_preserving_simplifications_exclude_broader_or_invalid_targets(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "db_path", tmp_path / "safe-targets.db")
+    init_db()
+    with get_db() as conn:
+        conn.executemany(
+            "INSERT INTO lexicon(lemma,pos,level) VALUES(?,?,?)",
+            [("кеше", "n", 1), ("матур", "adj", 1), ("гади", "adj", 2),
+             ("адәм", "n", 4), ("кресло", "n", 3), ("ялгыш", "n", 4),
+             ("тигез", "adj", 2), ("юк", "n", 4), ("күркәм", "adj", 4)],
+        )
+        targets = {}
+        for lemma, pos, level in [("кеше", "n", 1), ("матур", "adj", 1), ("гади", "adj", 2), ("табылмый", "n", 1)]:
+            targets[lemma] = conn.execute("INSERT INTO simple_words(lemma,pos,level) VALUES(?,?,?)", (lemma, pos, level)).lastrowid
+        for hard, target, relation in [
+            ("адәм", "кеше", "synonym"), ("кресло", "кеше", "broader"),
+            ("ялгыш", "матур", "synonym"), ("тигез", "гади", "synonym"),
+            ("юк", "табылмый", "synonym"), ("кеше", "кеше", "synonym"),
+        ]:
+            conn.execute("UPDATE lexicon SET simple_word_id=?,mapping_status='approved',mapping_relation=? WHERE lemma=?",
+                         (targets[target], relation, hard))
+        # Historical pairs lack relation metadata; they cannot prove synonymy.
+        conn.execute("INSERT INTO simplify VALUES('күркәм','adj','матур',3,1,1)")
+    keys = [("адәм", "n"), ("кресло", "n"), ("ялгыш", "n"), ("тигез", "adj"),
+            ("юк", "n"), ("кеше", "n"), ("күркәм", "adj")]
+    assert len(lexicon.simplifications(keys)) == len(keys)
+    assert list(lexicon.simplifications(keys, synonyms_only=True)) == [("адәм", "n")]

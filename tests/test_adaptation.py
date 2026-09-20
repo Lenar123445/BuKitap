@@ -203,7 +203,7 @@ def test_prompt_exposes_all_hard_lemmas_but_only_forbids_reviewed_mappings(monke
     monkeypatch.setattr(
         lexicon,
         "simplifications",
-        lambda pairs: {("мөнәсәбәт", "n"): {"simple_lemma": "бәйләнеш"}},
+        lambda pairs, **kwargs: {("мөнәсәбәт", "n"): {"simple_lemma": "бәйләнеш"}},
     )
 
     _, user, forbidden = adapt._prompt(text, before, controls, "", "")
@@ -222,7 +222,7 @@ def test_prompt_still_exposes_unmapped_hard_lemmas(monkeypatch):
     text = "Көндәлек гадәт"
     before = analysis(text, [token("Көндәлек", lemma="көндәлек", pos="adj", level=3)])
     controls = {"lexical_threshold": 2.0, "max_sentence_words": 14}
-    monkeypatch.setattr(lexicon, "simplifications", lambda pairs: {})
+    monkeypatch.setattr(lexicon, "simplifications", lambda pairs, **kwargs: {})
 
     _, user, forbidden = adapt._prompt(text, before, controls, "", "")
 
@@ -234,7 +234,7 @@ def test_prompt_still_exposes_unmapped_hard_lemmas(monkeypatch):
 def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch):
     text = "Китаплар матур."
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
     monkeypatch.setattr(adapt.settings, "llm_provider", "mock")
     result = asyncio.run(adapt.adapt_page(1, 1, 1, {"level": 2}))
@@ -252,7 +252,7 @@ def test_offline_original_and_comment_cache_are_preserved(database, monkeypatch)
 
 def _offline_page(monkeypatch):
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, [token(level=5)]))
-    monkeypatch.setattr(adapt, "_prompt", lambda *args: ("system", "user", set()))
+    monkeypatch.setattr(adapt, "_prompt", lambda *args, **kwargs: ("system", "user", set()))
     monkeypatch.setattr(adapt, "get_provider", lambda: ResilientProvider())
 
 
@@ -407,3 +407,73 @@ def test_validation_fails_closed_when_apertium_is_unavailable(monkeypatch):
 
     monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", unavailable)
     assert adapt.validate("Катлаулы сүз", "Гади сүзләр")[1] == 1
+
+
+def test_reviewed_word_is_checked_in_context_instead_of_as_a_sentence(monkeypatch):
+    before = analysis("нәни", [token("нәни", pos="adj", level=3)])
+    after = analysis("кечкенә", [token("кечкенә", pos="adj", level=1)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == "нәни" else after)
+    monkeypatch.setattr(adapt,"_dictionary_candidate",lambda a: "кечкенә")
+    pairs = []
+    def similarity(a,b):
+        pairs.append((a,b))
+        return .95 if "бала" in a else .5
+    monkeypatch.setattr(adapt,"semantic_similarity",similarity)
+    # The replacement is 7/4 characters: a valid synonym must not fail the paragraph length rule.
+    assert adapt.validate("нәни","кечкенә",context="Бу нәни бала.",context_start=3)[:2] == (True,None)
+    assert pairs == [("Бу нәни бала.","Бу кечкенә бала.")]
+
+
+def test_arbitrary_word_cannot_pass_only_because_surrounding_sentence_is_same(monkeypatch):
+    before,after = analysis("күркәм",[token("күркәм",level=4)]),analysis("начар",[token("начар",level=1)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == "күркәм" else after)
+    monkeypatch.setattr(adapt,"_dictionary_candidate",lambda a: None)
+    calls=[]
+    def similarity(a,b):
+        calls.append((a,b))
+        return .4 if a == "күркәм" else .99
+    monkeypatch.setattr(adapt,"semantic_similarity",similarity)
+    assert adapt.validate("күркәм","начар",context="Бу күркәм йорт.")[1] == 5
+    assert calls == [("күркәм","начар")]
+
+
+@pytest.mark.parametrize("source_level",[2,4])
+def test_missing_dictionary_level_does_not_look_like_lexical_improvement(monkeypatch,source_level):
+    before=analysis("катлаулы",[token("катлаулы",level=source_level)])
+    after=analysis("сүз",[token("сүз",level=None)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == "катлаулы" else after)
+    monkeypatch.setattr(adapt,"_dictionary_candidate",lambda a: None)
+    monkeypatch.setattr(adapt,"semantic_similarity",lambda *_: .99)
+    # Use similarly sized strings so this test reaches the complexity gate.
+    assert adapt.validate("катлаулы","сүз сүз")[1] == 7
+
+
+def test_negation_cannot_disappear_even_with_high_semantic_similarity(monkeypatch):
+    before=analysis("Ул килмәде.",[token("килмәде",tags=["<neg>"],level=4)])
+    after=analysis("Ул килде.",[token("килде",tags=[],level=1)])
+    monkeypatch.setattr(adapt.analyze,"analyze_text_apertium",lambda t: before if t == before['text'] else after)
+    monkeypatch.setattr(adapt,"semantic_similarity",lambda *_: .99)
+    assert adapt.validate(before['text'],after['text'])[1] == 3
+
+
+def test_only_exact_unchanged_context_can_be_removed_from_model_output():
+    assert adapt._selection_output("Бу бик зур китап.","гаять","Бу гаять зур китап.",3) == "бик"
+    assert adapt._selection_output("Бу бик зур йорт.","гаять","Бу гаять зур китап.",3) == "Бу бик зур йорт."
+    # Repeated words require the exact selected offset; never assume the first occurrence.
+    context="Гаять матур, гаять зур."
+    assert adapt._context_pair("гаять","бик",context,context.index("гаять")) == (context,"Гаять матур, бик зур.")
+
+
+def test_explicit_selected_word_receives_a_mapping_even_below_automatic_threshold(monkeypatch):
+    from app import lexicon
+    found=[]
+    def mappings(pairs,**kwargs):
+        found.extend(pairs)
+        assert kwargs['synonyms_only']
+        return {('нәни','adj'):{'simple_lemma':'кечкенә'}}
+    monkeypatch.setattr(lexicon,'simplifications',mappings)
+    _,user,forbidden=adapt._prompt('нәни',analysis('нәни',[token('нәни',pos='adj',level=3)]),
+        {'lexical_threshold':4,'max_sentence_words':14},'', 'Бу нәни бала.',selection=True)
+    assert found == [('нәни','adj')]
+    assert forbidden == {'нәни'} and 'нәни → кечкенә' in user
+    assert '[…]' not in user
