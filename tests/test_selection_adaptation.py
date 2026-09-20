@@ -59,9 +59,9 @@ def test_validated_word_and_text_reach_reader_with_server_derived_context(client
 
 def test_selection_returns_the_specific_model_failure_without_an_http_error(client, monkeypatch):
     csrf = re.search(r'name="csrf-token" content="([^"]+)"', client.get("/").text).group(1)
-    source = "Китапханәдә"
+    source = "Җәйге"
     with get_db() as conn:
-        paragraph = conn.execute("SELECT raw_text FROM pages WHERE doc_id=1 AND page_no=1").fetchone()[0]
+        paragraph = conn.execute("SELECT raw_text FROM pages WHERE doc_id=2 AND page_no=1").fetchone()[0]
     start = paragraph.index(source)
 
     async def busy(text, state, **kwargs):
@@ -71,7 +71,7 @@ def test_selection_returns_the_specific_model_failure_without_an_http_error(clie
 
     monkeypatch.setattr(adapt, "adapt_text", busy)
     response = client.post("/api/selection", headers={"X-CSRF-Token": csrf}, json={
-        "doc_id": 1, "page_no": 1, "action": "simplify",
+        "doc_id": 2, "page_no": 1, "action": "simplify",
         "selection": {"start": start, "end": start + len(source), "text": source},
         "sentence": source, "paragraph": source,
     })

@@ -405,10 +405,16 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
 
 async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, Any], comment: str = "", on_progress=None) -> dict[str, Any]:
     with get_db() as conn:
-        row = conn.execute("SELECT raw_text FROM pages WHERE doc_id = ? AND page_no = ?", (doc_id, page_no)).fetchone()
+        row = conn.execute("SELECT p.raw_text,d.is_demo FROM pages p JOIN documents d ON d.id=p.doc_id "
+                           "WHERE p.doc_id = ? AND p.page_no = ?", (doc_id, page_no)).fetchone()
     if row is None:
         raise ValueError("Страница не найдена")
     text = row["raw_text"] or ""
+    if not comment.strip():
+        from app.demo_adaptation import adapt_demo
+        demo = await adapt_demo(text,text,state,is_demo=row["is_demo"])
+        if demo is not None:
+            return demo
     controls = knobs(state, comment)
     cache_key = hashlib.sha256(json.dumps({"version": 6, "prompts": prompt_revision(),
                                           "text": text, "context": text, "comment": comment,

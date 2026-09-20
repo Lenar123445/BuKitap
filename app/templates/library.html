@@ -24,6 +24,7 @@
   <section id="library" class="library-section" aria-labelledby="library-title">
     <div class="section-heading"><div><h2 id="library-title">С чего начнём?</h2></div><form class="audience-filter" action="/#library" method="get"><label for="audience-filter">Кому подбираем истории</label><div><select id="audience-filter" name="audience" class="form-control">{% for value, label in [('all', 'Всем читателям'), ('children', 'Для детей'), ('adults', 'Для взрослых'), ('seniors', 'Для старшего возраста')] %}{% if not child_profile or value == 'children' %}<option value="{{ value }}" {% if (audience or 'all') == value %}selected{% endif %}>{{ label }}</option>{% endif %}{% endfor %}</select><button type="submit" class="btn btn-outline small-btn">Показать</button></div></form></div>
     {% if audience == 'children' %}<p class="audience-note">В детской подборке — только истории с отметкой «для детей». Новые тексты получают её после проверки командой.</p>{% endif %}
+    <p class="muted">Попробуйте «Китап белән бер көн»: выделите слово или предложение и нажмите «Упростить», чтобы увидеть три ступени упрощения.</p>
     <div class="book-grid">
       {% for doc in docs if doc.is_demo %}
       <article class="book-card book-tone-{{ loop.index0 % 3 }}">

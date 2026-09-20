@@ -240,8 +240,8 @@ def test_chunked_body_limit_and_unicode_csrf_are_controlled_errors(client):
 
 
 def test_streaming_adaptation_returns_a_valid_final_payload(client):
-    headers=csrf(client,'/read/1')
-    response=client.post('/api/pages/1/1/adapt/stream',headers=headers)
+    headers=csrf(client,'/read/2')
+    response=client.post('/api/pages/2/1/adapt/stream',headers=headers)
     assert response.status_code==200
     events=[json.loads(line) for line in response.text.splitlines()]
     assert events[0]['type']=='progress'

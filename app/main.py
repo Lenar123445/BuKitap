@@ -411,11 +411,12 @@ class SelectionInput(BaseModel):
 async def selection_action(request: Request, data: SelectionInput):
     from app.analyze import PARAGRAPH_RE, SENTENCE_RE
     from app.adapt import adapt_text
+    from app.demo_adaptation import adapt_demo
     from app.morph import explain
     from app.translate import selection_translation
     auth.check_csrf(request)
     user = auth.ensure_user(request)
-    accessible_document(data.doc_id,user)
+    document = accessible_document(data.doc_id,user)
     with get_db() as conn:
         row = conn.execute("SELECT raw_text FROM pages WHERE doc_id=? AND page_no=?", (data.doc_id,data.page_no)).fetchone()
     if not row:
@@ -438,8 +439,13 @@ async def selection_action(request: Request, data: SelectionInput):
         return {**await selection_translation(data.selection.text,sentence),**progress}
     if data.action == "morph":
         return {**await run_in_threadpool(explain,data.selection.text),**progress}
-    result = await adapt_text(data.selection.text,state,comment=data.comment,context=paragraph["text"],
-                              selection=True,context_start=start-paragraph["start"])
+    result = None
+    if data.action == "simplify" and not data.comment.strip():
+        result = await adapt_demo(row["raw_text"],data.selection.text,state,
+                                  is_demo=document["is_demo"],selection_start=start)
+    if result is None:
+        result = await adapt_text(data.selection.text,state,comment=data.comment,context=paragraph["text"],
+                                  selection=True,context_start=start-paragraph["start"])
     result.update(progress)
     import hashlib
     fingerprint = hashlib.sha256(json.dumps({"knobs":result.get("knobs"),"text":data.selection.text,

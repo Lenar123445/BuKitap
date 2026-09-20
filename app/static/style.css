@@ -1841,6 +1841,23 @@ p {
     padding: 10px 0
 }
 
+.adaptation-variants {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.adaptation-variants button[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--surface-soft);
+}
+
+.drawer-adapted-text {
+    white-space: pre-line;
+}
+
 .loading-dot {
     width: 8px;
     height: 8px;

@@ -92,9 +92,11 @@
     hideMenu();
     return drawerEpoch;
   }
-  function loadingDrawer() {
+  function loadingDrawer(thinking = false) {
     const node = create('div', 'drawer-loading');
-    node.append(create('span', 'loading-dot'), create('span', '', 'Ищем понятное объяснение…'));
+    node.setAttribute('role', 'status');
+    node.append(create('span', 'loading-dot'), create('span', '', thinking
+      ? 'Модель думает… Подбираем слова и упрощаем конструкцию.' : 'Ищем понятное объяснение…'));
     $('drawer-content').append(node);
     return node;
   }
@@ -185,8 +187,10 @@
     const adapted = result.adaptation || result;
     if (adapted.text && adapted.text !== adapted.original && adapted.validated) {
       const panel = $('adaptation-panel');
-      panel.append(create('span', 'eyebrow', 'Читаем с подсказками'), create('p', '', adapted.text),
-        create('small', '', 'Исходный текст ниже: можно выделить слово и посмотреть перевод или разбор.'));
+      panel.append(create('span', 'eyebrow', 'Читаем с подсказками'));
+      renderAdaptedVariants(adapted, panel);
+      panel.append(create('small', '', 'Исходный текст ниже: можно выделить слово и посмотреть перевод или разбор.'));
+      if (adapted.variants?.length) panel.append(create('p', 'drawer-caption', adapted.message));
       panel.lang = 'tt';
       panel.hidden = false;
       const glosses = glossNodes(adapted.glosses, adapted.morph_hints);
@@ -229,7 +233,8 @@
     adaptationController = controller;
     const epoch = pageEpoch;
     const requestOriginal = originalEpoch;
-    await busy($('adapt-page'), 'Подбираем подсказки…', async () => {
+    showNotice('Модель думает… Подбираем слова и упрощаем конструкцию.');
+    await busy($('adapt-page'), 'Модель думает…', async () => {
       try {
         const result = await window.Kitap.streamAdaptation(`/api/pages/${docId}/${pageNo}/adapt/stream`, event => {
           if (epoch !== pageEpoch || requestOriginal !== originalEpoch) return;
@@ -392,9 +397,33 @@
     }
     if (result.note) body.append(create('p', 'drawer-caption', result.note));
   }
+  function renderAdaptedVariants(adapted, body) {
+    const output = create('p', 'drawer-adapted-text', adapted.text);
+    output.lang = 'tt';
+    output.setAttribute('aria-live', 'polite');
+    if (adapted.variants?.length) {
+      const choices = create('div', 'adaptation-variants');
+      choices.lang = 'ru';
+      choices.setAttribute('role', 'group');
+      choices.setAttribute('aria-label', 'Ступень упрощения');
+      for (const [index, variant] of adapted.variants.entries()) {
+        const button = create('button', 'btn btn-outline small-btn', `${index + 1}. ${variant.label}`);
+        button.type = 'button';
+        button.setAttribute('aria-pressed', String(index === adapted.selected_variant));
+        button.addEventListener('click', () => {
+          output.textContent = variant.text;
+          choices.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        });
+        choices.append(button);
+      }
+      body.append(choices);
+    }
+    body.append(output);
+    if (adapted.explanation) body.append(create('p', 'drawer-caption', adapted.explanation));
+  }
   function renderSelectionAdaptation(result, body) {
     const adapted = result.adaptation || result;
-    if (adapted.text) body.append(create('p', 'drawer-adapted-text', adapted.text));
+    if (adapted.text) renderAdaptedVariants(adapted, body);
     body.append(glossNodes(adapted.glosses, adapted.morph_hints));
     const reasons = {
       busy: 'Модель сейчас занята. Повторите упрощение через несколько секунд.',
@@ -430,7 +459,7 @@
     }
     const title = { translate: 'Перевод', morph: 'Как устроено слово', simplify: 'Чуть понятнее', comment: 'Разбираемся в вашем вопросе' }[action];
     const epoch = openDrawer(title, selection.selection.text);
-    const loading = loadingDrawer();
+    const loading = loadingDrawer(action === 'simplify' || action === 'comment');
     try {
       const result = await api('/api/selection', { method: 'POST', body: { ...selection, action, comment } });
       if (epoch !== drawerEpoch) return;
