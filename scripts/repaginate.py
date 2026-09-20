@@ -4,7 +4,10 @@
 Dry run by default: prints what would change. `--apply` rewrites the pages, drops the per-page
 caches (analysis, simplifications, generated questions with their answers, help events) and moves
 every reader's bookmark to the new page that starts where the old one did. Demo stories are never
-touched: their fixture questions are bound to their pages. Run `make backup` first.
+touched: their fixture questions are bound to their pages.
+
+Stop the application first (`make stop`), then `make backup`, then `--apply`: renumbering pages under
+a running server leaves an in-flight generation writing about a page that has meanwhile moved.
 """
 import argparse
 from pathlib import Path
@@ -49,8 +52,17 @@ def apply(conn, change: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apply", action="store_true", help="rewrite the database; without it only report")
+    parser.add_argument("--yes", action="store_true", help="skip the confirmation that the application is stopped")
     parser.add_argument("--words", type=int, default=settings.page_words, help=f"words per page (PAGE_WORDS={settings.page_words})")
     args = parser.parse_args()
+    if args.apply and not args.yes:
+        try:
+            answer = input("Приложение остановлено (make stop)? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "д"):
+            print("Отменено. Остановите приложение и повторите, либо запустите с --yes.")
+            return 1
     with get_db() as conn:
         changes = plan(conn, args.words)
         for change in changes:
@@ -66,7 +78,7 @@ def main() -> int:
     elif not args.apply:
         print(f"{len(changes)} текстов будут перенарезаны. Сначала make backup, затем --apply.")
     else:
-        print(f"Перенарезано текстов: {len(changes)}.")
+        print(f"Перенарезано текстов: {len(changes)}. Вопросы и упрощения этих страниц сброшены, закладки перенесены.")
     return 0
 
 

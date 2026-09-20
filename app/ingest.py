@@ -14,8 +14,11 @@ from pathlib import Path
 from app.config import settings
 
 MAX_PAGES = 80
-# Source pages longer than PAGE_WORDS are split, so a 300 000-character text may end as ~300 reader pages.
-MAX_BOOK_PAGES = 300
+# A runaway guard on the split result, not a product limit: real prose at MAX_TEXT_CHARS lands near 330 pages,
+# so the documented 300 000 characters stays the binding constraint.
+MAX_BOOK_PAGES = 500
+# Hard bound for text the word splitter cannot cut: one huge token, or word splitting turned off.
+PAGE_CHARS = 6000
 MAX_TEXT_CHARS = 300_000
 MAX_PAGE_CHARS = 40_000
 MAX_IMAGE_PIXELS = 24_000_000
@@ -147,9 +150,32 @@ def split_page(text: str, cap: int) -> list[str]:
     return parts
 
 
+def _chunk_chars(text: str, limit: int) -> list[str]:
+    """Bound a part by characters, preferring a paragraph, then a line, then a space.
+
+    `split_page` cannot cut inside a word, and with word splitting off it does not cut at all, so
+    without this a page could exceed MAX_PAGE_CHARS and the whole upload would be refused.
+    """
+    parts = []
+    while len(text) > limit:
+        window = text[:limit + 1]
+        cut = max(window.rfind("\n\n"), -1)
+        if cut < limit // 3:
+            cut = window.rfind("\n")
+        if cut < limit // 3:
+            cut = window.rfind(" ")
+        if cut < limit // 3:
+            cut = limit
+        parts.append(text[:cut].strip())
+        text = text[cut:].strip()
+    if text or not parts:
+        parts.append(text)
+    return parts
+
+
 def _repaginate(pages: list[str]) -> list[str]:
     cap = int(getattr(settings, "page_words", 150))
-    return [part for page in pages for part in split_page(page, cap)]
+    return [chunk for page in pages for part in split_page(page, cap) for chunk in _chunk_chars(part, PAGE_CHARS)]
 
 
 def _pdf_pages(content: bytes, provider=None) -> list[str]:
@@ -219,7 +245,7 @@ def extract_pages(filename: str, content: bytes, ocr_provider=None) -> list[str]
         raise ValueError("В файле не найден текст. Для скана попробуйте более чёткое фото страницы.")
     pages = _repaginate(pages)
     if len(pages) > MAX_BOOK_PAGES:
-        raise ValueError(f"Слишком длинный текст: больше {MAX_BOOK_PAGES} страниц. Разделите документ на несколько файлов.")
+        raise ValueError(f"Слишком длинный текст: больше {MAX_BOOK_PAGES} страниц после нарезки. Разделите документ на несколько файлов.")
     if any(len(page) > MAX_PAGE_CHARS for page in pages) or sum(map(len, pages)) > MAX_TEXT_CHARS:
         raise ValueError("Слишком много текста. Разделите документ на несколько файлов.")
     return pages

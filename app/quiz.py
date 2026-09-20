@@ -59,13 +59,16 @@ def load_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
         return _load_questions(conn, doc_id, page_no)
 
 
-def _store_questions(doc_id: int, page_no: int, questions: list[dict]) -> list[dict]:
+def _store_questions(doc_id: int, page_no: int, questions: list[dict], source_text: str) -> list[dict]:
     with get_db() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        # Generation may finish after the owner deleted the document. These
-        # legacy tables have no document foreign key, so check under the write lock.
+        # Generation may finish after the owner deleted the document, or after scripts/repaginate.py
+        # renumbered the pages — then this page number holds different text and these questions are
+        # about a page that no longer exists. These legacy tables have no document foreign key, so
+        # both are checked under the write lock, as adaptations already do.
         if conn.execute("""SELECT 1 FROM pages p JOIN documents d ON d.id=p.doc_id
-            WHERE p.doc_id=? AND p.page_no=?""", (doc_id, page_no)).fetchone() is None:
+            WHERE p.doc_id=? AND p.page_no=? AND COALESCE(p.raw_text,'')=?""",
+            (doc_id, page_no, source_text)).fetchone() is None:
             return []
         existing = _load_questions(conn, doc_id, page_no)
         axes = {q["axis"] for q in existing}
@@ -282,6 +285,7 @@ async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
         page = conn.execute("SELECT raw_text FROM pages WHERE doc_id = ? AND page_no = ?", (doc_id, page_no)).fetchone()
     if page is None:
         raise ValueError("Страница не найдена")
+    source_text = page["raw_text"] or ""
     existing_axes = {q["axis"] for q in existing}
     if existing_axes == {"concrete", "gist", "grammar"}:
         return existing
@@ -291,10 +295,10 @@ async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
         grammar = await asyncio.to_thread(grammar_question, analysis)
         if grammar:
             # Make the fast rules-based question available while the model is running.
-            await asyncio.to_thread(_store_questions, doc_id, page_no, [grammar])
+            await asyncio.to_thread(_store_questions, doc_id, page_no, [grammar], source_text)
     if not {"concrete", "gist"}.issubset(existing_axes):
         system = prompt("quiz")
-        user = f"Source text:\n{page['raw_text']}"
+        user = f"Source text:\n{source_text}"
         try:
             async with asyncio.timeout(QUIZ_GENERATION_TIMEOUT):
                 for attempt in range(2):
@@ -314,4 +318,4 @@ async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
                                ". Fix exactly that. Remember: prompt, options and explanation in Russian; quotes copied verbatim.")
         except TimeoutError:
             pass  # The deterministic grammar question remains available.
-    return await asyncio.to_thread(_store_questions, doc_id, page_no, new)
+    return await asyncio.to_thread(_store_questions, doc_id, page_no, new, source_text)

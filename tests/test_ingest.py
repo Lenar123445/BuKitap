@@ -3,7 +3,7 @@ import pytest
 
 from app import ingest
 from app.config import settings
-from app.ingest import MAX_BOOK_PAGES, MAX_PAGES, split_page
+from app.ingest import MAX_BOOK_PAGES, MAX_PAGE_CHARS, MAX_PAGES, PAGE_CHARS, split_page
 
 
 def words(count, separator=" ", start=1):
@@ -111,3 +111,48 @@ def test_limits_apply_to_source_pages_and_to_the_split_result(monkeypatch):
     with pytest.raises(ValueError, match=f"{MAX_BOOK_PAGES} страниц"):
         ingest.extract_pages("story.txt", words(MAX_BOOK_PAGES + 1).encode())
     assert len(ingest.extract_pages("story.txt", words(MAX_BOOK_PAGES).encode())) == MAX_BOOK_PAGES
+
+
+def prose(count):
+    """Real Tatar sentences, so character-per-word density matches what readers actually upload."""
+    import json
+    from app.config import ROOT
+
+    books = json.loads((ROOT / "fixtures/demo_books.json").read_text())
+    text = " ".join(page["text"].replace("\n", " ") for book in books for page in book["pages"])
+    repeated = (text + " ") * (count // len(text) + 2)
+    return repeated[:count]
+
+
+def test_a_long_txt_without_form_feeds_still_uploads_when_word_splitting_is_off(monkeypatch):
+    """PAGE_WORDS=0 is documented as "не делить"; without a character bound it made every long TXT unuploadable."""
+    monkeypatch.setattr(settings, "page_words", 0)
+    text = prose(MAX_PAGE_CHARS * 2)
+
+    pages = ingest.extract_pages("book.txt", text.encode())
+
+    assert len(pages) > 1 and max(map(len, pages)) <= PAGE_CHARS
+    assert "".join(page.split() and page or "" for page in pages)
+    assert " ".join(" ".join(page.split()) for page in pages) == " ".join(text.split())
+
+
+def test_one_enormous_token_is_cut_instead_of_sinking_the_upload():
+    pages = ingest.extract_pages("blob.txt", ("a" * (MAX_PAGE_CHARS + 5000)).encode())
+
+    assert max(map(len, pages)) <= PAGE_CHARS and "".join(pages) == "a" * (MAX_PAGE_CHARS + 5000)
+
+
+def test_the_page_guard_never_fires_before_the_documented_character_limit():
+    """README promises 300 000 characters; the page cap is a runaway guard, not a second product limit."""
+    pages = ingest.extract_pages("book.txt", prose(299_000).encode())
+
+    assert len(pages) <= MAX_BOOK_PAGES
+
+
+def test_eighty_dense_pdf_pages_stay_within_the_page_guard(monkeypatch):
+    page_text = " ".join(prose(4_000).split()[:543])
+    monkeypatch.setattr(ingest, "_pdf_pages", lambda content, provider=None: [page_text] * MAX_PAGES)
+
+    pages = ingest.extract_pages("book.pdf", b"%PDF-fake")
+
+    assert len(pages) <= MAX_BOOK_PAGES

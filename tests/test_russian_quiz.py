@@ -178,3 +178,35 @@ def test_generation_retries_once_and_tells_the_model_why(seeded, monkeypatch):
     assert "must be in Russian" in calls[1]
     stored = [q for q in questions if q["axis"] == "gist"]
     assert len(stored) == 1 and stored[0]["generated_by"] == "llm" and stored[0]["prompt"] == "О чём этот отрывок?"
+
+
+def test_questions_are_dropped_when_the_page_text_changed_while_the_model_was_running(seeded, monkeypatch):
+    """scripts/repaginate.py renumbers pages; an in-flight generation must not attach its questions
+    to whatever text now sits at that page number, because a stored axis is never regenerated."""
+    with get_db() as conn:
+        conn.execute("DELETE FROM quiz_questions WHERE doc_id=1 AND page_no=1")
+        text = conn.execute("SELECT raw_text FROM pages WHERE doc_id=1 AND page_no=1").fetchone()[0]
+    sentence = text.split(".")[0].strip() + "."
+    monkeypatch.setattr(quiz, "embedding_vectors", lambda items: [
+        [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.], [1., 0., 0., 0.]])
+
+    class Provider:
+        offline = False
+
+        async def complete(self, system, user, **kwargs):
+            # The page is re-split under the running generation, exactly as --apply does:
+            # the old questions go and this page number comes to hold different text.
+            with get_db() as conn:
+                conn.execute("DELETE FROM quiz_questions WHERE doc_id=1")
+                conn.execute("UPDATE pages SET raw_text='Башка бит.' WHERE doc_id=1 AND page_no=1")
+            return json.dumps({"questions": [{
+                "axis": "gist", "prompt": "О чём этот отрывок?", "correct_id": "a", "answer_quote": "",
+                "evidence_quote": sentence, "explanation": "Отрывок рассказывает о книге.",
+                "options": [{"id": key, "text": value}
+                            for key, value in zip("abcd", ["Про книгу", "Про море", "Про город", "Про сон"])]}]},
+                ensure_ascii=False)
+
+    monkeypatch.setattr(quiz, "get_provider", lambda: Provider())
+
+    assert asyncio.run(quiz.ensure_questions(1, 1)) == []
+    assert quiz.load_questions(1, 1) == []
