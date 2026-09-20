@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import io
 import math
 import os
@@ -9,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from app.config import settings
@@ -22,6 +24,18 @@ MAX_IMAGE_PIXELS = 24_000_000
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_RUNTIME = ROOT / ".runtime/root"
+_deadline: ContextVar[float | None] = ContextVar("ingest_deadline", default=None)
+
+
+def _remaining_time() -> float | None:
+    """Share one upload budget across pages and stop a timed-out worker cooperatively."""
+    deadline = _deadline.get()
+    if deadline is None:
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Распознавание документа заняло слишком много времени. Разделите его на несколько файлов.")
+    return remaining
 
 
 def _tesseract() -> str | None:
@@ -48,29 +62,43 @@ def status() -> dict:
     executable = _tesseract()
     languages = []
     if executable:
+        remaining = _remaining_time()
         try:
-            result = subprocess.run([executable, "--list-langs"], capture_output=True, text=True, timeout=5, check=True, env=_ocr_env())
+            result = subprocess.run([executable, "--list-langs"], capture_output=True, text=True,
+                                    timeout=min(5, remaining) if remaining is not None else 5, check=True, env=_ocr_env())
             languages = result.stdout.splitlines()[1:]
         except (OSError, subprocess.SubprocessError):
             pass
     language = getattr(settings, "tesseract_lang", "tat_cyrl")
     available = bool(executable and language == "tat_cyrl" and language in languages)
     from app.ocr import configured
-    return {"available": configured() if settings.ocr_provider == "yandex" else available,
+    yandex_configured = configured()
+    selected_available = (None if yandex_configured else False) if settings.ocr_provider == "yandex" else available
+    return {"available": selected_available,
             "provider": settings.ocr_provider, "language": language, "languages": languages,
-            "tesseract_available": available, "yandex_configured": configured()}
+            "tesseract_available": available, "yandex_configured": yandex_configured,
+            "yandex_api_status": "unverified" if yandex_configured else "not_configured"}
 
 
-def _ocr(image, provider=None) -> str:
+def _ocr(image, provider=None, *, allow_empty=False) -> str:
+    remaining = _remaining_time()
     provider = provider or settings.ocr_provider
     if provider == "yandex":
         from app.ocr import recognize
-        return recognize(image)
+        options = {"timeout": remaining} if remaining is not None else {}
+        if allow_empty:
+            options["allow_empty"] = True
+        try:
+            text = recognize(image, **options)
+        finally:
+            _remaining_time()
+        return text
     if provider != "tesseract":
         raise ValueError("Выберите распознавание на компьютере или Яндекс OCR.")
     if image.width * image.height > MAX_IMAGE_PIXELS:
         raise ValueError("Изображение слишком большое. Уменьшите его до 24 мегапикселей.")
     ocr_status = status()
+    _remaining_time()
     if not ocr_status.get("tesseract_available", ocr_status.get("available", False)):
         raise ValueError("Распознавание фото пока недоступно: нужен OCR для татарской кириллицы. Загрузите TXT или PDF с текстовым слоем.")
     from PIL import ImageOps
@@ -79,14 +107,20 @@ def _ocr(image, provider=None) -> str:
         path = Path(directory) / "page.png"
         ImageOps.exif_transpose(image).convert("RGB").save(path)
         try:
+            remaining = _remaining_time()
             result = subprocess.run(
                 [_tesseract(), str(path), "stdout", "-l", "tat_cyrl", "--psm", "3"],
-                capture_output=True, text=True, encoding="utf-8", timeout=45, check=True, env=_ocr_env(),
+                capture_output=True, text=True, encoding="utf-8", timeout=min(45, remaining) if remaining is not None else 45,
+                check=True, env=_ocr_env(),
             )
         except subprocess.TimeoutExpired as exc:
+            _remaining_time()
             raise ValueError("Распознавание заняло слишком много времени. Попробуйте фото одной страницы меньшего размера.") from exc
+        except TimeoutError:
+            raise
         except (OSError, subprocess.SubprocessError) as exc:
             raise ValueError("Не удалось распознать страницу. Попробуйте более чёткое фото.") from exc
+    _remaining_time()
     return result.stdout.strip()
 
 
@@ -163,16 +197,19 @@ def _pdf_pages(content: bytes, provider=None) -> list[str]:
             if len(pdf.pages) > MAX_PAGES:
                 raise ValueError(f"Максимум — {MAX_PAGES} страниц в одном документе.")
             for page in pdf.pages:
+                _remaining_time()
                 text = page.extract_text(x_tolerance=2, y_tolerance=3) or ""
+                _remaining_time()
                 if not text.strip():
                     # Bound raster allocation before asking the PDF renderer.
                     if page.width * page.height * (180 / 72) ** 2 > MAX_IMAGE_PIXELS:
                         raise ValueError("Размер страницы PDF слишком большой для распознавания.")
-                    text = _ocr(page.to_image(resolution=180).original, provider)
+                    text = _ocr(page.to_image(resolution=180).original, provider, allow_empty=len(pdf.pages) > 1)
+                _remaining_time()
                 pages.append(text.strip())
                 if len(text) > MAX_PAGE_CHARS or sum(map(len, pages)) > MAX_TEXT_CHARS:
                     raise ValueError("В PDF слишком много текста. Разделите документ на несколько файлов.")
-    except ValueError:
+    except (ValueError, TimeoutError):
         raise
     except Exception as exc:
         raise ValueError("Не удалось прочитать PDF. Проверьте, что файл не повреждён и не защищён паролем.") from exc
@@ -191,16 +228,31 @@ def _image_pages(content: bytes, provider=None) -> list[str]:
                 raise ValueError(f"Максимум — {MAX_PAGES} страниц в одном документе.")
             pages = []
             for index in range(count):
+                _remaining_time()
                 image.seek(index)
-                pages.append(_ocr(image, provider))
+                pages.append(_ocr(image, provider, allow_empty=count > 1))
+                _remaining_time()
                 if sum(map(len, pages)) > MAX_TEXT_CHARS:
                     raise ValueError("В изображениях слишком много текста. Разделите документ на несколько файлов.")
             return pages
+    except TimeoutError:
+        raise
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise ValueError("Не удалось прочитать изображение. Попробуйте JPG или PNG меньшего размера.") from exc
 
 
-def extract_pages(filename: str, content: bytes, ocr_provider=None) -> list[str]:
+def extract_pages(filename: str, content: bytes, ocr_provider=None, *, deadline: float | None = None) -> list[str]:
+    token = _deadline.set(deadline)
+    try:
+        _remaining_time()
+        pages = _extract_pages(filename, content, ocr_provider)
+        _remaining_time()
+        return pages
+    finally:
+        _deadline.reset(token)
+
+
+def _extract_pages(filename: str, content: bytes, ocr_provider=None) -> list[str]:
     limit = int(getattr(settings, "max_upload_mb", 20))
     if not content:
         raise ValueError("Файл пустой.")
@@ -215,6 +267,7 @@ def extract_pages(filename: str, content: bytes, ocr_provider=None) -> list[str]
         pages = _image_pages(content, ocr_provider)
     else:
         raise ValueError("Поддерживаются PDF, TXT и изображения JPG, PNG, WebP, TIFF или BMP.")
+    _remaining_time()
     if not pages or not any(page.strip() for page in pages):
         raise ValueError("В файле не найден текст. Для скана попробуйте более чёткое фото страницы.")
     pages = _repaginate(pages)

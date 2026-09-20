@@ -27,6 +27,8 @@ from app.demo import seed_demo
 
 logger = logging.getLogger("kitapbu")
 templates = Jinja2Templates(directory=str(ROOT / "app/templates"))
+UPLOAD_PROCESSING_TIMEOUT = 80
+UPLOAD_TIMEOUT_MESSAGE = "Обработка документа заняла слишком много времени. Разделите его на несколько файлов или загрузите меньше фотографий."
 
 
 async def _llm_health_loop():
@@ -340,6 +342,27 @@ async def get_page(request: Request, doc_id: int, page_no: int):
     return await page_data(doc_id,page_no,auth.ensure_user(request),request.app.state.quiz_jobs,request.app.state.adapt_jobs)
 
 
+def _save_uploaded_document(user_id, title, source_type, pages, genre, deadline):
+    """Keep database lock waits off the event loop and never commit an expired upload."""
+    if time.monotonic() >= deadline:
+        raise TimeoutError(UPLOAD_TIMEOUT_MESSAGE)
+    with get_db() as conn:
+        now = int(time.time())
+        cursor = conn.execute("""INSERT INTO documents(owner_id,title,source_type,page_count,created_at,genre)
+            VALUES(?,?,?,?,?,?)""", (user_id,title or "Мой текст",source_type,len(pages),now,genre))
+        doc_id = cursor.lastrowid
+        conn.executemany("INSERT INTO pages VALUES(?,?,?)", [(doc_id,n,text) for n,text in enumerate(pages,1)])
+        conn.execute("INSERT OR IGNORE INTO user_state(user_id) VALUES(?)", (user_id,))
+        conn.execute("""INSERT INTO reading_sessions(user_id,doc_id,isolated,level,
+            rate_concrete,rate_gist,rate_grammar,attempts_concrete,attempts_gist,attempts_grammar,created_at)
+            SELECT user_id,?,0,level,rate_concrete,rate_gist,rate_grammar,
+                attempts_concrete,attempts_gist,attempts_grammar,? FROM user_state WHERE user_id=?""",
+            (doc_id,now,user_id))
+        if time.monotonic() >= deadline:
+            raise TimeoutError(UPLOAD_TIMEOUT_MESSAGE)
+    return {"doc_id":doc_id,"page_count":len(pages)}
+
+
 @app.post("/api/documents")
 async def upload_document(request: Request):
     from app.ingest import MAX_BOOK_PAGES, MAX_TEXT_CHARS, extract_pages
@@ -358,46 +381,47 @@ async def upload_document(request: Request):
     pasted = str(form.get("text","")).strip()
     pages, source_type, size = [], "text", len(pasted.encode())
     text_size = 0
+    deadline = time.monotonic() + UPLOAD_PROCESSING_TIMEOUT
     try:
-        if size > settings.max_upload_mb * 1024 * 1024:
-            raise HTTPException(413,f"Общий размер текста и файлов не должен превышать {settings.max_upload_mb} МБ.")
-        if pasted:
-            pages.extend(await run_in_threadpool(extract_pages,"text.txt",pasted.encode()))
-            text_size += sum(map(len,pages))
-        for file in files:
-            if not hasattr(file,"read") or not file.filename:
-                continue
-            content = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
-            await file.close()
-            size += len(content)
+        async with asyncio.timeout(UPLOAD_PROCESSING_TIMEOUT):
             if size > settings.max_upload_mb * 1024 * 1024:
-                raise HTTPException(413,f"Общий размер файлов не должен превышать {settings.max_upload_mb} МБ.")
-            extracted = await run_in_threadpool(extract_pages,file.filename,content,ocr_provider)
-            text_size += sum(map(len,extracted))
-            if text_size > MAX_TEXT_CHARS:
-                raise HTTPException(422,"Слишком много текста. Максимум — 300 000 символов на документ.")
-            pages.extend(extracted)
+                raise HTTPException(413,f"Общий размер текста и файлов не должен превышать {settings.max_upload_mb} МБ.")
+            if pasted:
+                pages.extend(await run_in_threadpool(extract_pages,"text.txt",pasted.encode(),deadline=deadline))
+                text_size += sum(map(len,pages))
+            for file in files:
+                if await request.is_disconnected():
+                    raise HTTPException(499,"Загрузка отменена: соединение с приложением закрыто.")
+                if not hasattr(file,"read") or not file.filename:
+                    continue
+                content = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+                await file.close()
+                size += len(content)
+                if size > settings.max_upload_mb * 1024 * 1024:
+                    raise HTTPException(413,f"Общий размер файлов не должен превышать {settings.max_upload_mb} МБ.")
+                extracted = await run_in_threadpool(extract_pages,file.filename,content,ocr_provider,deadline=deadline)
+                text_size += sum(map(len,extracted))
+                if text_size > MAX_TEXT_CHARS:
+                    raise HTTPException(422,"Слишком много текста. Максимум — 300 000 символов на документ.")
+                pages.extend(extracted)
+                if len(pages) > MAX_BOOK_PAGES:
+                    raise HTTPException(422,f"За один раз можно загрузить до {MAX_BOOK_PAGES} страниц.")
+                title = title or Path(file.filename).stem[:160]
+                suffix = Path(file.filename).suffix.lower()
+                source_type = "pdf" if suffix == ".pdf" else ("text" if suffix == ".txt" else "image")
+            if not pages:
+                raise HTTPException(422,"Выберите файл или вставьте текст.")
             if len(pages) > MAX_BOOK_PAGES:
                 raise HTTPException(422,f"За один раз можно загрузить до {MAX_BOOK_PAGES} страниц.")
-            title = title or Path(file.filename).stem[:160]
-            suffix = Path(file.filename).suffix.lower()
-            source_type = "pdf" if suffix == ".pdf" else ("text" if suffix == ".txt" else "image")
+            if await request.is_disconnected():
+                raise HTTPException(499,"Загрузка отменена: соединение с приложением закрыто.")
+            return await run_in_threadpool(_save_uploaded_document,user["id"],title,source_type,pages,genre,deadline)
+    except TimeoutError as exc:
+        raise HTTPException(504,UPLOAD_TIMEOUT_MESSAGE) from exc
     except ValueError as exc:
         raise HTTPException(422,str(exc)) from exc
     finally:
         await form.close()
-    if not pages:
-        raise HTTPException(422,"Выберите файл или вставьте текст.")
-    if len(pages) > MAX_BOOK_PAGES:
-        raise HTTPException(422,f"За один раз можно загрузить до {MAX_BOOK_PAGES} страниц.")
-    now = int(time.time())
-    with get_db() as conn:
-        cursor = conn.execute("""INSERT INTO documents(owner_id,title,source_type,page_count,created_at,genre)
-            VALUES(?,?,?,?,?,?)""", (user["id"],title or "Мой текст",source_type,len(pages),now,genre))
-        doc_id = cursor.lastrowid
-        conn.executemany("INSERT INTO pages VALUES(?,?,?)", [(doc_id,n,text) for n,text in enumerate(pages,1)])
-    get_session(user["id"],doc_id)
-    return {"doc_id":doc_id,"page_count":len(pages)}
 
 
 @app.delete("/api/documents/{doc_id}")

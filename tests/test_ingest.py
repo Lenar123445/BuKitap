@@ -111,3 +111,110 @@ def test_limits_apply_to_source_pages_and_to_the_split_result(monkeypatch):
     with pytest.raises(ValueError, match=f"{MAX_BOOK_PAGES} страниц"):
         ingest.extract_pages("story.txt", words(MAX_BOOK_PAGES + 1).encode())
     assert len(ingest.extract_pages("story.txt", words(MAX_BOOK_PAGES).encode())) == MAX_BOOK_PAGES
+
+
+def scan_bytes(format_name="TIFF", count=2):
+    import io
+    from PIL import Image
+
+    pages = [Image.new("RGB", (80, 60), "white") for _ in range(count)]
+    content = io.BytesIO()
+    pages[0].save(content, format=format_name, save_all=True, append_images=pages[1:])
+    return content.getvalue()
+
+
+def test_expired_upload_stops_before_decoding_and_does_not_leak_its_deadline(monkeypatch):
+    monkeypatch.setattr(ingest, "_image_pages", lambda *args: pytest.fail("an expired upload decoded an image"))
+
+    with pytest.raises(TimeoutError, match="Разделите"):
+        ingest.extract_pages("scan.png", b"image", "yandex", deadline=0)
+
+    assert ingest.extract_pages("story.txt", "Китап матур.".encode()) == ["Китап матур."]
+
+
+@pytest.mark.parametrize("format_name", ["TIFF", "PDF"])
+def test_expired_ocr_does_not_start_the_next_page_and_receives_remaining_budget(monkeypatch, format_name):
+    from types import SimpleNamespace
+    from app import ocr
+
+    now = [10.0]
+    calls = []
+    monkeypatch.setattr(ingest, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def recognize(image, **options):
+        calls.append(options)
+        now[0] = 16.0
+        return "Китап матур."
+
+    monkeypatch.setattr(ocr, "recognize", recognize)
+    with pytest.raises(TimeoutError, match="Разделите"):
+        ingest.extract_pages("scan." + format_name.lower(), scan_bytes(format_name), "yandex", deadline=15)
+
+    assert calls == [{"timeout": 5.0, "allow_empty": True}]
+
+
+@pytest.mark.parametrize("format_name", ["TIFF", "PDF"])
+def test_yandex_blank_page_does_not_discard_the_other_pages(monkeypatch, format_name):
+    from app import ocr
+
+    results = iter(["Китап матур.", ""])
+
+    def recognize(image, *, allow_empty=False):
+        assert allow_empty
+        return next(results)
+
+    monkeypatch.setattr(ocr, "recognize", recognize)
+    assert ingest.extract_pages("scan." + format_name.lower(), scan_bytes(format_name), "yandex") == ["Китап матур.", ""]
+
+
+def test_yandex_all_blank_pages_still_report_no_text(monkeypatch):
+    from app import ocr
+
+    monkeypatch.setattr(ocr, "recognize", lambda image, **options: "")
+    with pytest.raises(ValueError, match="не найден текст"):
+        ingest.extract_pages("scan.tiff", scan_bytes(), "yandex")
+
+
+def test_single_photo_keeps_the_default_empty_text_error_contract(monkeypatch):
+    from app import ocr
+
+    def recognize(image):
+        raise ValueError("Яндекс OCR не обнаружил текст.")
+
+    monkeypatch.setattr(ocr, "recognize", recognize)
+    with pytest.raises(ValueError, match="не обнаружил"):
+        ingest.extract_pages("scan.tiff", scan_bytes(count=1), "yandex")
+
+
+def test_local_ocr_subprocess_is_limited_by_the_same_upload_deadline(monkeypatch):
+    from types import SimpleNamespace
+
+    now = [10.0]
+    timeouts = []
+    monkeypatch.setattr(ingest, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(ingest, "status", lambda: {"tesseract_available": True})
+    monkeypatch.setattr(ingest, "_tesseract", lambda: "tesseract")
+
+    def run(command, **options):
+        timeouts.append(options["timeout"])
+        now[0] = 16.0
+        return SimpleNamespace(stdout="Китап матур.")
+
+    monkeypatch.setattr(ingest.subprocess, "run", run)
+    with pytest.raises(TimeoutError, match="Разделите"):
+        ingest.extract_pages("scan.tiff", scan_bytes(), "tesseract", deadline=15)
+
+    assert timeouts == [5.0]
+
+
+def test_yandex_configuration_is_distinct_from_api_availability(monkeypatch):
+    from app import ocr
+
+    monkeypatch.setattr(ingest, "_tesseract", lambda: None)
+    monkeypatch.setattr(settings, "ocr_provider", "yandex")
+    monkeypatch.setattr(ocr, "configured", lambda: True)
+
+    status = ingest.status()
+    assert status["yandex_configured"] is True
+    assert status["available"] is None
+    assert status["yandex_api_status"] == "unverified"

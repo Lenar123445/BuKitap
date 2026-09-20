@@ -403,7 +403,7 @@ def test_yandex_ocr_request_and_response(language_db, monkeypatch):
     result = ocr.recognize(image, transport=httpx.MockTransport(handler))
     assert result == "Әминә китап укый."
     assert captured["authorization"] == "Api-Key test-key"
-    assert captured["folder"] == "folder"
+    assert captured["folder"] is None  # API-key auth uses the service account's folder.
     assert captured["logging"] == "false"
     assert captured["body"]["languageCodes"] == ["tt", "ru"]
     assert captured["body"]["model"] == "page"

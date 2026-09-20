@@ -92,6 +92,10 @@
     --paper-front: #fff;
     --decor: #e8bcb2;
 
+    /* Keep captions and controls readable on desktop and mobile. */
+    --font-caption: 12px;
+    --font-small: 13px;
+
     --serif: Georgia, 'Times New Roman', serif;
     --sans: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif
 }
@@ -201,7 +205,7 @@ p {
     display: block;
     text-transform: uppercase;
     letter-spacing: 1.8px;
-    font-size: 10px;
+    font-size: var(--font-caption);
     font-weight: 650;
     line-height: 1.6;
     color: var(--muted)
@@ -261,7 +265,7 @@ p {
 .small-btn {
     min-height: 38px;
     padding: 9px 15px;
-    font-size: 12px;
+    font-size: var(--font-small);
     gap: 12px
 }
 
@@ -288,7 +292,7 @@ p {
 }
 
 .back-link {
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
@@ -297,7 +301,7 @@ p {
     justify-content: space-between;
     align-items: center;
     gap: 24px;
-    font-size: 12px;
+    font-size: var(--font-small);
     font-weight: 600
 }
 
@@ -352,7 +356,7 @@ p {
 
 .brand-subtitle {
     display: block;
-    font-size: 9px;
+    font-size: var(--font-caption);
     color: var(--muted);
     letter-spacing: 2.1px;
     text-transform: uppercase;
@@ -364,7 +368,7 @@ p {
     display: flex;
     align-items: center;
     gap: 32px;
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .header-nav>[aria-current=page] {
@@ -445,11 +449,11 @@ p {
 
 .hero-actions .btn-text {
     gap: 10px;
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .hero-note {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted);
     margin: 20px 0 0
 }
@@ -498,15 +502,15 @@ p {
     top: 36px;
     transform: rotate(-7deg);
     width: 254px;
-    height: 319px;
+    min-height: 319px;
     background: var(--paper-front);
     border: 1px solid var(--line);
     padding: 27px 27px
 }
 
 .paper-label {
-    font-size: 6px;
-    letter-spacing: 1.7px;
+    font-size: var(--font-caption);
+    letter-spacing: .5px;
     color: var(--text-faint)
 }
 
@@ -514,7 +518,7 @@ p {
     font-family: var(--serif);
     font-size: 30px;
     line-height: 1.22;
-    margin-top: 27px;
+    margin-top: 20px;
     margin-bottom: 18px;
     letter-spacing: -.7px
 }
@@ -531,7 +535,7 @@ p {
 }
 
 .paper-front>span {
-    font-size: 9px;
+    font-size: var(--font-caption);
     color: var(--text-faint)
 }
 
@@ -549,7 +553,7 @@ p {
 
 .paper-number span {
     font-family: var(--sans);
-    font-size: 7px;
+    font-size: var(--font-caption);
     letter-spacing: 1px
 }
 
@@ -613,7 +617,7 @@ p {
 
 .how-strip p {
     margin: 0;
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .how-strip strong {
@@ -623,7 +627,7 @@ p {
 }
 
 .how-strip p span {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted)
 }
 
@@ -640,7 +644,7 @@ p {
 }
 
 .section-heading .eyebrow {
-    font-size: 9px;
+    font-size: var(--font-caption);
     margin-bottom: 10px
 }
 
@@ -649,7 +653,7 @@ p {
 }
 
 .section-side-note {
-    font-size: 11px;
+    font-size: var(--font-small);
     color: var(--muted);
     padding-bottom: 5px
 }
@@ -688,7 +692,7 @@ p {
 .cover-category {
     position: relative;
     z-index: 1;
-    font-size: 7px;
+    font-size: var(--font-caption);
     letter-spacing: 1.5px;
     opacity: .8
 }
@@ -847,9 +851,10 @@ p {
 
 .book-meta {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     color: var(--muted);
-    font-size: 9px;
+    font-size: var(--font-caption);
     letter-spacing: .4px;
     margin-bottom: 11px
 }
@@ -862,7 +867,7 @@ p {
 }
 
 .book-details>p {
-    font-size: 11px;
+    font-size: var(--font-small);
     line-height: 1.7;
     color: var(--muted);
     min-height: 38px;
@@ -870,7 +875,7 @@ p {
 }
 
 .book-details .read-link {
-    font-size: 11px
+    font-size: var(--font-small)
 }
 
 .book-details .read-link>span {
@@ -887,7 +892,7 @@ p {
     align-items: center;
     gap: 25px;
     color: var(--muted);
-    font-size: 10px
+    font-size: var(--font-caption)
 }
 
 .footer-brand {
@@ -903,7 +908,7 @@ p {
 
 .provider-notice {
     padding: 9px 25px;
-    font-size: 12px;
+    font-size: var(--font-small);
     text-align: center;
     background: var(--surface-tint);
     color: var(--primary)
@@ -956,7 +961,7 @@ p {
 
 .field-label {
     display: block;
-    font-size: 12px;
+    font-size: var(--font-small);
     font-weight: 550;
     margin: 20px 0 8px
 }
@@ -981,7 +986,7 @@ p {
 }
 
 .field-help {
-    font-size: 10px !important;
+    font-size: var(--font-caption) !important;
     color: var(--muted);
     margin-top: 9px
 }
@@ -991,7 +996,7 @@ p {
     border-left: 2px solid var(--error-line);
     padding-left: 10px;
     margin: 16px 0;
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .upload-drop {
@@ -1025,12 +1030,12 @@ p {
 }
 
 .upload-drop strong {
-    font-size: 12px;
+    font-size: var(--font-small);
     font-weight: 550
 }
 
 .upload-drop>span:last-of-type {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted)
 }
 
@@ -1048,7 +1053,7 @@ p {
     align-items: center;
     gap: 15px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: var(--font-caption);
     margin: 18px 0
 }
 
@@ -1090,7 +1095,7 @@ p {
 .choice-card small {
     display: block;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-small);
     line-height: 1.65;
     margin-top: 5px
 }
@@ -1109,7 +1114,7 @@ p {
     color: var(--on-accent);
     padding: 13px 20px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: var(--font-small);
     max-width: min(600px, 90vw);
     z-index: 90
 }
@@ -1145,7 +1150,7 @@ p {
 .own-book-list small,
 .history-list small {
     display: block;
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted);
     margin-top: 5px
 }
@@ -1206,7 +1211,7 @@ p {
 }
 
 .auth-panel>.muted {
-    font-size: 12px;
+    font-size: var(--font-small);
     margin-bottom: 28px
 }
 
@@ -1216,7 +1221,7 @@ p {
 
 .auth-switch {
     text-align: center;
-    font-size: 11px;
+    font-size: var(--font-small);
     margin-top: 22px;
     color: var(--muted)
 }
@@ -1230,7 +1235,7 @@ p {
 .auth-panel>.back-link {
     display: block;
     text-align: center;
-    font-size: 10px
+    font-size: var(--font-caption)
 }
 
 .profile-shell {
@@ -1272,11 +1277,11 @@ p {
 }
 
 .level-card>span:not(.eyebrow) {
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .level-card>p {
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted);
     margin-top: 25px;
     margin-bottom: 0
@@ -1292,7 +1297,7 @@ p {
 }
 
 .axis-card>.muted {
-    font-size: 11px
+    font-size: var(--font-small)
 }
 
 .profile-axis {
@@ -1302,7 +1307,7 @@ p {
 .profile-axis>div:first-child {
     display: flex;
     justify-content: space-between;
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .profile-axis strong {
@@ -1310,7 +1315,7 @@ p {
 }
 
 .profile-axis small {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted)
 }
 
@@ -1347,7 +1352,7 @@ p {
 }
 
 .reset-section p {
-    font-size: 11px;
+    font-size: var(--font-small);
     color: var(--muted);
     margin-bottom: 0
 }
@@ -1371,7 +1376,7 @@ p {
 }
 
 .empty-state p {
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
@@ -1379,7 +1384,7 @@ p {
     background: var(--surface-tint);
     border-left: 2px solid var(--primary);
     padding: 14px 18px;
-    font-size: 12px;
+    font-size: var(--font-small);
     margin-bottom: 20px
 }
 
@@ -1439,7 +1444,7 @@ p {
 }
 
 .sidebar-section>p {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted);
     margin-bottom: 12px
 }
@@ -1470,7 +1475,7 @@ p {
 }
 
 .reader-level small {
-    font-size: 9px;
+    font-size: var(--font-caption);
     color: var(--muted);
     line-height: 1.5
 }
@@ -1478,13 +1483,13 @@ p {
 .mini-axis {
     display: grid;
     grid-template-columns: 1fr auto;
-    font-size: 10px;
+    font-size: var(--font-caption);
     margin-top: 15px;
     gap: 6px
 }
 
 .mini-axis>b {
-    font-size: 10px;
+    font-size: var(--font-caption);
     font-weight: 450;
     color: var(--muted)
 }
@@ -1503,7 +1508,7 @@ p {
 }
 
 .sidebar-section>p.sidebar-note {
-    font-size: 10px;
+    font-size: var(--font-caption);
     line-height: 1.7;
     margin: 20px 0 0
 }
@@ -1520,7 +1525,7 @@ p {
 }
 
 .sidebar-tip p {
-    font-size: 10px;
+    font-size: var(--font-caption);
     line-height: 1.9;
     color: var(--muted)
 }
@@ -1544,11 +1549,11 @@ p {
 }
 
 .reading-topline .eyebrow {
-    font-size: 9px
+    font-size: var(--font-caption)
 }
 
 .page-counter {
-    font-size: 11px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
@@ -1565,13 +1570,14 @@ p {
 
 .reading-subtitle {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 20px;
     align-items: center
 }
 
 .reading-state {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--ok);
     display: flex;
     gap: 6px;
@@ -1587,12 +1593,13 @@ p {
 }
 
 .reading-language {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted)
 }
 
 .reading-toolbar {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 15px;
@@ -1604,16 +1611,18 @@ p {
 
 .reading-toolbar>div:first-child {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px
 }
 
 .reading-toolbar .small-btn {
-    font-size: 10px;
+    font-size: var(--font-caption);
     gap: 8px
 }
 
 .text-settings {
     display: flex;
+    margin-left: auto;
     gap: 2px
 }
 
@@ -1681,7 +1690,7 @@ p {
 }
 
 .reading-legend {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted);
     margin: 0 0 25px
 }
@@ -1700,18 +1709,18 @@ p {
 }
 
 .page-navigation>span {
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
 .page-navigation .btn {
     min-width: 108px;
-    font-size: 12px;
+    font-size: var(--font-small);
     gap: 15px
 }
 
 .reading-footer-note {
-    font-size: 10px;
+    font-size: var(--font-caption);
     text-align: center;
     color: var(--muted);
     margin: 23px 0 0
@@ -1721,7 +1730,7 @@ p {
     border-left: 2px solid var(--primary);
     padding: 10px 15px;
     margin-bottom: 20px;
-    font-size: 12px;
+    font-size: var(--font-small);
     line-height: 1.7;
     background: var(--surface-muted)
 }
@@ -1734,6 +1743,7 @@ p {
     position: fixed;
     z-index: 35;
     display: flex;
+    flex-wrap: wrap;
     max-width: calc(100vw - 16px);
     background: var(--primary);
     color: var(--on-accent);
@@ -1747,7 +1757,7 @@ p {
     color: inherit;
     border: 0;
     padding: 9px 13px;
-    font-size: 11px;
+    font-size: var(--font-small);
     white-space: nowrap
 }
 
@@ -1790,7 +1800,7 @@ p {
 }
 
 .drawer-header .eyebrow {
-    font-size: 8px;
+    font-size: var(--font-caption);
     margin-bottom: 6px
 }
 
@@ -1819,7 +1829,7 @@ p {
 .translation-lemma,
 .translation-note,
 .drawer-caption {
-    font-size: 11px;
+    font-size: var(--font-small);
     color: var(--muted);
     line-height: 1.7
 }
@@ -1863,14 +1873,14 @@ p {
 
 .morph-heading small {
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted);
     margin-left: 12px
 }
 
 .morph-lemma {
     margin: -3px 0 12px;
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
@@ -1905,20 +1915,20 @@ p {
 
 .morph-part b {
     display: block;
-    font-size: 10px;
+    font-size: var(--font-caption);
     font-weight: 550;
     margin-top: 4px
 }
 
 .morph-part p {
-    font-size: 11px;
+    font-size: var(--font-small);
     line-height: 1.6;
     margin: 6px 0;
     color: var(--muted)
 }
 
 .morph-part small {
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--ok)
 }
 
@@ -1937,7 +1947,7 @@ p {
 }
 
 .gloss-item {
-    font-size: 12px;
+    font-size: var(--font-small);
     border-bottom: 1px solid var(--line);
     padding-bottom: 6px
 }
@@ -1962,7 +1972,7 @@ p {
 }
 
 .page-glosses>h3 {
-    font-size: 12px;
+    font-size: var(--font-small);
     margin-bottom: 0
 }
 
@@ -1989,7 +1999,7 @@ p {
 .adaptation-panel small {
     display: block;
     margin-top: 12px;
-    font-size: 10px;
+    font-size: var(--font-caption);
     color: var(--muted)
 }
 
@@ -2011,7 +2021,7 @@ p {
     border-top: 1px solid var(--line);
     padding-top: 15px;
     margin-top: 18px;
-    font-size: 11px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
@@ -2025,7 +2035,7 @@ p {
 }
 
 .quiz-footer .btn {
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .quiz-options {
@@ -2101,7 +2111,7 @@ p {
 }
 
 .quiz-verdict p {
-    font-size: 12px;
+    font-size: var(--font-small);
     margin: 5px 0 0;
     line-height: 1.7;
     color: var(--muted)
@@ -2130,7 +2140,7 @@ p {
 
 .quiz-results span {
     display: block;
-    font-size: 10px;
+    font-size: var(--font-caption);
     margin-top: 6px;
     color: var(--muted)
 }
@@ -2143,14 +2153,14 @@ p {
 
 .comment-form>label {
     display: block;
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted);
     margin-bottom: 9px
 }
 
 .comment-form>.btn {
     margin-top: 12px;
-    font-size: 12px
+    font-size: var(--font-small)
 }
 
 .reader-page.drawer-open {
@@ -2287,12 +2297,12 @@ p {
     }
 
     .hero-copy .eyebrow {
-        font-size: 8px;
+        font-size: var(--font-caption);
         margin-bottom: 17px
     }
 
     .hero-description {
-        font-size: 12px;
+        font-size: var(--font-small);
         margin-bottom: 20px
     }
 
@@ -2307,7 +2317,7 @@ p {
     }
 
     .hero-note {
-        font-size: 9px;
+        font-size: var(--font-caption);
         max-width: 230px;
         margin-top: 12px
     }
@@ -2332,11 +2342,11 @@ p {
     }
 
     .how-strip strong {
-        font-size: 10px
+        font-size: var(--font-caption)
     }
 
     .how-strip p span {
-        font-size: 9px;
+        font-size: var(--font-caption);
         line-height: 1.5;
         display: block
     }
@@ -2363,7 +2373,7 @@ p {
     }
 
     .cover-category {
-        font-size: 6px;
+        font-size: var(--font-caption);
         letter-spacing: 1px
     }
 
@@ -2379,7 +2389,7 @@ p {
     .cover-index {
         left: 17px;
         right: 17px;
-        font-size: 12px
+        font-size: var(--font-small)
     }
 
     .book-details h3 {
@@ -2387,22 +2397,22 @@ p {
     }
 
     .book-details>p {
-        font-size: 10px;
+        font-size: var(--font-caption);
         min-height: 51px
     }
 
     .book-meta {
-        font-size: 8px;
+        font-size: var(--font-caption);
         gap: 4px
     }
 
     .book-details .read-link {
-        font-size: 10px
+        font-size: var(--font-caption)
     }
 
     .site-footer {
         margin: 0 24px;
-        font-size: 9px;
+        font-size: var(--font-caption);
         gap: 18px
     }
 
@@ -2445,7 +2455,7 @@ p {
     }
 
     .reading-language {
-        font-size: 9px
+        font-size: var(--font-caption)
     }
 
     .auth-layout {
@@ -2523,7 +2533,7 @@ p {
     }
 
     .brand-subtitle {
-        font-size: 7px;
+        font-size: var(--font-caption);
         letter-spacing: 1.8px
     }
 
@@ -2533,7 +2543,7 @@ p {
 
     .header-nav {
         gap: 16px;
-        font-size: 10px
+        font-size: var(--font-caption)
     }
 
     .user-name {
@@ -2542,7 +2552,7 @@ p {
 
     .header-nav .btn {
         padding: 8px 12px;
-        font-size: 10px;
+        font-size: var(--font-caption);
         gap: 10px;
         min-height: 32px
     }
@@ -2581,7 +2591,7 @@ p {
     }
 
     .hero-copy .eyebrow {
-        font-size: 8px;
+        font-size: var(--font-caption);
         margin-bottom: 21px
     }
 
@@ -2593,7 +2603,7 @@ p {
     }
 
     .hero-actions .btn {
-        font-size: 11px;
+        font-size: var(--font-small);
         gap: 13px;
         padding: 12px 16px
     }
@@ -2601,12 +2611,12 @@ p {
     .hero-actions .btn-text {
         padding-left: 0;
         padding-right: 0;
-        font-size: 10px;
+        font-size: var(--font-caption);
         gap: 7px
     }
 
     .hero-note {
-        font-size: 9px;
+        font-size: var(--font-caption);
         max-width: none;
         margin-top: 17px
     }
@@ -2665,12 +2675,12 @@ p {
     }
 
     .how-strip strong {
-        font-size: 11px;
+        font-size: var(--font-small);
         margin: 0
     }
 
     .how-strip p span {
-        font-size: 10px
+        font-size: var(--font-caption)
     }
 
     .step-number {
@@ -2693,7 +2703,7 @@ p {
     }
 
     .section-heading .eyebrow {
-        font-size: 8px;
+        font-size: var(--font-caption);
         letter-spacing: 1.1px
     }
 
@@ -2708,7 +2718,7 @@ p {
     }
 
     .cover-category {
-        font-size: 7px
+        font-size: var(--font-caption)
     }
 
     .cover-art {
@@ -2732,7 +2742,7 @@ p {
     }
 
     .book-meta {
-        font-size: 9px
+        font-size: var(--font-caption)
     }
 
     .book-details h3 {
@@ -2741,14 +2751,14 @@ p {
     }
 
     .book-details>p {
-        font-size: 12px;
+        font-size: var(--font-small);
         min-height: 0;
         max-width: 330px;
         margin-bottom: 16px
     }
 
     .book-details .read-link {
-        font-size: 12px
+        font-size: var(--font-small)
     }
 
     .site-footer {
@@ -2756,11 +2766,11 @@ p {
         padding: 22px 0;
         flex-wrap: wrap;
         gap: 7px 15px;
-        font-size: 8px
+        font-size: var(--font-caption)
     }
 
     .footer-brand {
-        font-size: 11px
+        font-size: var(--font-small)
     }
 
     .app-dialog {
@@ -2776,7 +2786,7 @@ p {
     }
 
     .dialog-actions .btn {
-        font-size: 11px;
+        font-size: var(--font-small);
         padding: 11px 14px;
         gap: 8px
     }
@@ -2814,7 +2824,7 @@ p {
     }
 
     .profile-shell>.section-heading>.eyebrow {
-        font-size: 8px
+        font-size: var(--font-caption)
     }
 
     .progress-panel {
@@ -2842,13 +2852,13 @@ p {
 
     .level-card>span:not(.eyebrow) {
         grid-column: 1;
-        font-size: 10px;
+        font-size: var(--font-caption);
         margin-top: 7px
     }
 
     .level-card>p {
         grid-column: 1;
-        font-size: 10px;
+        font-size: var(--font-caption);
         margin: 8px 0 0
     }
 
@@ -2871,7 +2881,7 @@ p {
     }
 
     .reading-history .read-link {
-        font-size: 10px;
+        font-size: var(--font-caption);
         white-space: nowrap
     }
 
@@ -2890,7 +2900,7 @@ p {
 
     .page-counter,
     .mobile-back {
-        font-size: 10px
+        font-size: var(--font-caption)
     }
 
     .reading-toolbar {
@@ -2902,7 +2912,7 @@ p {
     .reading-toolbar .small-btn {
         padding: 8px 9px;
         gap: 5px;
-        font-size: 9px;
+        font-size: var(--font-caption);
         min-height: 34px
     }
 
@@ -2926,23 +2936,23 @@ p {
 
     .reading-state,
     .reading-language {
-        font-size: 9px
+        font-size: var(--font-caption)
     }
 
     .page-navigation .btn {
         padding: 11px 15px;
-        font-size: 11px;
+        font-size: var(--font-small);
         min-width: 99px;
         gap: 10px
     }
 
     .reading-legend {
-        font-size: 9px;
+        font-size: var(--font-caption);
         line-height: 1.9
     }
 
     .reading-footer-note {
-        font-size: 9px
+        font-size: var(--font-caption)
     }
 
     .selection-menu {
@@ -2951,7 +2961,7 @@ p {
     }
 
     .selection-menu button {
-        font-size: 10px;
+        font-size: var(--font-caption);
         padding: 10px
     }
 
@@ -2984,7 +2994,7 @@ p {
     }
 
     .quiz-footer .btn {
-        font-size: 11px;
+        font-size: var(--font-small);
         padding: 11px 15px
     }
 
@@ -3031,7 +3041,7 @@ p {
 .paragraph-hints,
 .paragraph-glosses {
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--font-small);
     line-height: 1.6;
     letter-spacing: 0;
     margin: -10px 0 28px;
@@ -3052,7 +3062,7 @@ p {
 
 .paragraph-hints .gloss-item,
 .paragraph-glosses .gloss-item {
-    font-size: 10px;
+    font-size: var(--font-caption);
     padding-bottom: 4px
 }
 
@@ -3067,7 +3077,7 @@ p {
 }
 
 .reader-footnote {
-    font-size: 11px;
+    font-size: var(--font-small);
     line-height: 1.7;
     color: var(--muted);
     margin: 6px 0 20px
@@ -3111,7 +3121,7 @@ p {
 .genre-filter label {
     display: block;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-small);
     margin-bottom: 8px
 }
 
@@ -3124,13 +3134,13 @@ p {
     min-width: 0;
     width: 215px;
     padding: 9px 12px;
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--text);
     background-color: var(--surface)
 }
 
 .shelf-count {
-    font-size: 12px;
+    font-size: var(--font-small);
     color: var(--muted)
 }
 
@@ -3201,7 +3211,7 @@ p {
     align-items: center;
     gap: 7px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--font-small);
     white-space: nowrap
 }
 
@@ -3268,7 +3278,7 @@ p {
 
     .page-jump {
         gap: 4px;
-        font-size: 10px
+        font-size: var(--font-caption)
     }
 
     .page-jump input[type=number] {
@@ -3320,7 +3330,7 @@ p {
 
 .morph-hints-toggle > summary {
     cursor: pointer;
-    font-size: 11px;
+    font-size: var(--font-small);
     color: var(--muted);
     list-style: none;
 }
@@ -3351,7 +3361,7 @@ p {
 
 .drawer-original-label {
     display: block;
-    font-size: 10px;
+    font-size: var(--font-caption);
     letter-spacing: .08em;
     text-transform: uppercase;
     color: var(--muted);
@@ -3377,6 +3387,7 @@ p {
 /* ── Три вида текста и сравнение «оригинал / упрощённый» ───── */
 .view-switch {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: 2px;
     margin-top: 10px;
     padding: 2px;
@@ -3387,7 +3398,7 @@ p {
 
 .view-switch-option {
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--font-small);
     line-height: 1;
     padding: 8px 15px;
     border: 0;
@@ -3413,7 +3424,7 @@ p {
 
 .reading-text .compare-summary {
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--font-small);
     line-height: 1.5;
     color: var(--muted);
     margin: 0 0 16px;
@@ -3450,7 +3461,7 @@ p {
 .compare-label {
     display: block;
     font-family: var(--sans);
-    font-size: 10px;
+    font-size: var(--font-caption);
     letter-spacing: .08em;
     text-transform: uppercase;
     color: var(--text-faint);
@@ -3484,4 +3495,43 @@ p {
     .compare-row {
         grid-template-columns: 1fr 1fr;
     }
+}
+
+/* ── Final layout safeguards ───────────────────────────────────
+   A few templates use Bootstrap utility classes, but these small fallbacks
+   keep the core layout intact even if the vendor stylesheet is unavailable. */
+.library-shell {
+    min-width: 0;
+    overflow-x: clip;
+}
+
+.form-control {
+    width: 100%;
+    max-width: 100%;
+}
+
+.provider-notice.is-external {
+    border-bottom: 1px solid var(--ok-line);
+    background: var(--ok-soft);
+    color: var(--ok-dark);
+}
+
+.visually-hidden {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+
+.d-block {
+    display: block !important;
+}
+
+.w-100 {
+    width: 100% !important;
 }

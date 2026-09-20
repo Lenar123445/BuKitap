@@ -254,8 +254,10 @@
     const names = Array.from(fileInput.files).map(file => file.name);
     document.getElementById('upload-file-list').textContent = names.join(' · ');
   });
+  let uploadPending = false;
   document.getElementById('upload-form')?.addEventListener('submit', async event => {
     event.preventDefault();
+    if (uploadPending) return;
     const form = event.target;
     const files = Array.from(fileInput.files);
     const content = form.elements.text.value.trim();
@@ -269,11 +271,35 @@
     payload.append('ocr_provider', form.elements.ocr_provider.value);
     if (content) payload.append('text', content);
     for (const file of files) payload.append('files', file);
+    const needsRecognition = files.some(file => !/\.txt$/i.test(file.name));
+    const status = document.getElementById('upload-status');
+    const statusMessage = document.getElementById('upload-status-message');
+    const statusElapsed = document.getElementById('upload-status-elapsed');
+    const statusNote = document.getElementById('upload-status-note');
+    const startedAt = Date.now();
+    const updateElapsed = () => {
+      const seconds = Math.floor((Date.now() - startedAt) / 1000);
+      statusElapsed.textContent = `Прошло ${seconds} с.`;
+      statusNote.hidden = !needsRecognition || seconds < 20;
+    };
+    uploadPending = true;
+    statusMessage.textContent = needsRecognition ? 'Распознаём фотографии и страницы…' : 'Готовим текст для чтения…';
+    updateElapsed();
+    status.hidden = false;
+    const elapsedTimer = setInterval(updateElapsed, 1000);
     try {
-      await busy(event.submitter, files.some(file => !/\.txt$/i.test(file.name)) ? 'Читаем страницы…' : 'Готовим текст…', async () => {
+      await busy(event.submitter || form.querySelector('[type="submit"]'), needsRecognition ? 'Распознаём…' : 'Готовим текст…', async () => {
         const result = await api('/api/documents', { method: 'POST', body: payload, timeout: 95000 });
+        statusMessage.textContent = needsRecognition ? 'Текст распознан. Открываем чтение…' : 'Текст готов. Открываем чтение…';
+        statusNote.hidden = true;
         window.location.assign(`/read/${result.doc_id}`);
       });
-    } catch (error) { showError('upload-error', error); }
+    } catch (error) {
+      status.hidden = true;
+      showError('upload-error', error);
+    } finally {
+      clearInterval(elapsedTimer);
+      uploadPending = false;
+    }
   });
 })();
