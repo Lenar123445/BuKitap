@@ -87,13 +87,17 @@ def _tokens(analysis: dict[str, Any]) -> list[dict[str, Any]]:
     return [token for p in analysis.get("paragraphs", []) for token in p.get("tokens", [])]
 
 
-def _numbers(text: str, tokens: list[dict[str, Any]]) -> Counter:
-    # A multiset also catches a repeated or deleted occurrence of a number.
-    values = re.findall(r"\d+(?:[.,]\d+)?", text)
-    values.extend(t["surface"].casefold() for t in tokens if
-                  (t.get("pos") == "num" or "<num>" in t.get("tags", []))
-                  and not any(c.isdigit() for c in t["surface"]))
-    return Counter(values)
+def _numbers(text: str, tokens: list[dict[str, Any]]) -> tuple[Counter, set]:
+    """Digits must survive exactly; a spelled-out numeral must survive, but not its repetitions.
+
+    «бер» is also Tatar for the indefinite article, so an honest rephrasing («бардыр бер авыл» ->
+    «бер авыл бар») changes how often it occurs without touching a single fact.
+    """
+    digits = Counter(re.findall(r"\d+(?:[.,]\d+)?", text))
+    words = {t["surface"].casefold() for t in tokens
+             if (t.get("pos") == "num" or "<num>" in t.get("tags", []))
+             and not any(c.isdigit() for c in t["surface"])}
+    return digits, words
 
 
 def _difficulty_excess(tokens: list[dict[str, Any]], threshold: float) -> float:
@@ -105,6 +109,11 @@ def _difficulty_excess(tokens: list[dict[str, Any]], threshold: float) -> float:
             level = 6  # Missing dictionary coverage is not evidence of an easy word.
         total += max(0.0, float(level) - float(threshold))
     return total
+
+
+def _lemma_level(analysis: dict[str, Any], pair: tuple[str, str]) -> float:
+    return max((float(t.get("level") or 6) for t in _tokens(analysis)
+                if (t.get("lemma"), t.get("pos")) == pair), default=6.0)
 
 
 def _dictionary_candidate(analysis: dict, threshold: float | None = None) -> str | None:
@@ -171,7 +180,9 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     output_lemmas = {t.get("lemma", "").casefold() for t in output_tokens if t.get("lemma")}
     if output_lemmas.intersection(lemma.casefold() for lemma in (forbidden or set())):
         return False, 2, "Сложные слова остались в предложенном варианте."
-    if _numbers(original, source_tokens) != _numbers(candidate, output_tokens):
+    source_digits, source_words = _numbers(original, source_tokens)
+    output_digits, output_words = _numbers(candidate, output_tokens)
+    if source_digits != output_digits or source_words != output_words:
         return False, 3, "В предложенном варианте изменились числа."
     def names(tokens):
         return Counter(t["surface"] for t in tokens if t.get("pos") == "np" or "<np>" in t.get("tags", []))
@@ -202,7 +213,12 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     source_difficulty = _difficulty_excess(source_tokens, lexical_threshold)
     output_difficulty = _difficulty_excess(output_tokens, lexical_threshold)
     if source_difficulty > 0:
-        if output_difficulty >= source_difficulty:
+        # Two ways to be simpler, because the reader asked for both: easier words, or the same words
+        # in shorter, direct sentences. A page of poetry often has no synonym for a single hard word,
+        # and unfolding an inverted line is then the whole of the simplification.
+        source_max = max((float(t.get("level") or 6) for t in source_tokens), default=6.0)
+        output_max = max((float(t.get("level") or 6) for t in output_tokens), default=6.0)
+        if output_difficulty > source_difficulty or output_max > source_max:
             return False, 7, "Предложенный вариант не стал заметно проще."
     else:
         # When every known word is already within the reader's threshold, lexical excess
@@ -278,7 +294,8 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     # Every lemma above the reader threshold must be visible to the model. Only
     # reviewed mappings are strict FORBIDDEN lemmas: those have a known safe
     # replacement and stage 2 can enforce that the hard form disappeared.
-    hard_lemmas = {pair[0] for pair in hard}
+    by_level = sorted(hard, key=lambda pair: -_lemma_level(analysis, pair))
+    hard_lemmas = {pair[0] for pair in by_level[:24]} | {pair[0] for pair in replacements}
     forbidden = {pair[0] for pair in replacements}
     pairs = ", ".join(f"{pair[0]} → {value['simple_lemma']}" for pair, value in replacements.items())
     system = prompt("simplify") + f" Split sentences longer than {controls['max_sentence_words']} words."
@@ -293,14 +310,28 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     )
     if comment.strip():
         user += f"READER DID NOT UNDERSTAND: {comment.strip()}\nChange only what this difficulty requires.\n"
-    if context and context != text:
-        # Only nearby context, without sending the same paragraph twice.
+    if selection and context and context != text:
+        # Only a selected fragment needs its surroundings; a page block is rewritten on its own.
         position = context_start if context_start is not None else context.find(text)
         nearby = (context[max(0, position - 180):position + len(text) + 180]
                   if position >= 0 else context[:360])
         user += f"CONTEXT (read-only; never output it): {nearby}\n"
     user += f"SOURCE: {text}"
     return system, user, forbidden
+
+
+def _fit_lines(candidate: str, source: str) -> str:
+    """The page owns its line structure; a model likes to space verses out with blank lines.
+
+    An inserted blank line shifts every following line against the glosses, which are placed by
+    offset, so the reader sees the hints under the wrong words.
+    """
+    lines = [line.rstrip() for line in candidate.strip().splitlines()]
+    if "\n" not in source:
+        return " ".join(" ".join(lines).split())
+    if not any(not line.strip() for line in source.splitlines()):
+        lines = [line for line in lines if line.strip()]
+    return "\n".join(lines)
 
 
 def _selection_output(candidate: str, original: str, context: str, start: int | None) -> str:
@@ -319,6 +350,11 @@ def _selection_output(candidate: str, original: str, context: str, start: int | 
         if end > len(prefix):
             return candidate[len(prefix):end].strip()
     return candidate
+
+
+def _answer_tokens(text: str) -> int:
+    """Room for the whole rewrite: Tatar Cyrillic runs about one token per two characters."""
+    return max(512, min(4096, len(text) // 2 + 400))
 
 
 GATE_FEEDBACK = {
@@ -389,12 +425,12 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                     return result
             for attempt in range(2):
                 result["attempts"] += 1
-                candidate = await provider.complete(system,user,max_tokens=512,temperature=0.0,
+                candidate = await provider.complete(system,user,max_tokens=_answer_tokens(text),temperature=0.0,
                                                     raise_on_error=True,wait_for_slot=45 if selection else None)
                 if trace is not None:
                     trace.append({"engine":effective_provider(),"raw_output":candidate})
-                if selection:
-                    candidate = _selection_output(candidate.strip(),text,context,context_start)
+                candidate = (_selection_output(candidate.strip(),text,context,context_start) if selection
+                             else _fit_lines(candidate,text))
                 if not candidate.strip():
                     result["message"] = ("Модель не подключена — показан оригинал с подсказками." if provider.offline
                                          else "Модель не предложила упрощение — показан оригинал с подсказками.")
@@ -415,6 +451,51 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
     except TimeoutError:
         result.update(reason_code="timeout",message="Модель не успела закончить упрощение за 60 секунд. Показан исходный фрагмент.")
     return result
+
+
+BLOCK_CHARS = 420
+
+
+def _blocks(text: str) -> list["_Span"]:
+    """Units the model can actually rewrite in one answer.
+
+    Paragraphs first; a paragraph without blank lines can still be a whole poem, so a long one is
+    cut at line boundaries. Offsets stay those of the page, because every gloss is placed by them.
+    """
+    units: list[_Span] = []
+    for paragraph in re.finditer(r"[^\n]+(?:\n(?!\n)[^\n]+)*", text):
+        body, base = paragraph.group(), paragraph.start()
+        if len(body) <= BLOCK_CHARS:
+            units.append(_Span(base, body))
+            continue
+        start = None
+        for line in re.finditer(r"[^\n]*(?:\n|$)", body):
+            if not line.group().strip():
+                continue
+            if start is None:
+                start = line.start()
+            if line.end() - start >= BLOCK_CHARS:
+                units.append(_Span(base + start, body[start:line.end()].rstrip("\n")))
+                start = None
+        if start is not None:
+            units.append(_Span(base + start, body[start:].rstrip("\n")))
+    return units
+
+
+class _Span:
+    """The slice of a page the splitter produced, with the page offsets adapt_page relies on."""
+
+    def __init__(self, start: int, value: str):
+        self._start, self._value = start, value
+
+    def start(self) -> int:
+        return self._start
+
+    def end(self) -> int:
+        return self._start + len(self._value)
+
+    def group(self) -> str:
+        return self._value
 
 
 async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, Any], comment: str = "", on_progress=None) -> dict[str, Any]:
@@ -448,7 +529,7 @@ async def adapt_page(doc_id: int, page_no: int, user_id: int, state: dict[str, A
     # Each paragraph is rewritten independently, keeping paragraph separators untouched.
     pieces, cursor, glosses, morph_hints, results = [], 0, [], [], []
     timed_out = False
-    paragraphs = list(re.finditer(r"[^\n]+(?:\n(?!\n)[^\n]+)*", text))
+    paragraphs = _blocks(text)
     try:
         async with asyncio.timeout(PAGE_GENERATION_TIMEOUT):
             for index, match in enumerate(paragraphs, 1):

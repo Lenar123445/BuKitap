@@ -111,12 +111,27 @@ def test_validation_rejects_each_gate_in_order(monkeypatch, gate):
     elif gate == 6:
         candidate *= 3
     elif gate == 7:
-        after["tokens"][0]["level"] = 4
+        # Gate 7 now rejects a rewrite that is harder than the source; an equally difficult one is
+        # allowed, because reordering an inverted line is a simplification lexical counting cannot see.
+        after["tokens"][0]["level"] = 5
     monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda text: before if text == original else after)
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .7 if gate == 5 else .95)
     valid, failed, _ = adapt.validate(original, candidate, forbidden)
     assert not valid
     assert failed == gate
+
+
+def test_an_equally_difficult_rewrite_passes_but_a_harder_one_does_not(monkeypatch):
+    original, candidate = "Нәкъ Казан артында бардыр бер авыл.", "Казан артында бер авыл бар."
+    before = analysis(original, [token("бардыр", lemma="бар", pos="v", level=4)])
+    after = analysis(candidate, [token("бар", lemma="бар", pos="v", level=4)])
+    monkeypatch.setattr(adapt.analyze, "analyze_text_apertium", lambda text: before if text == original else after)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+
+    assert adapt.validate(original, candidate)[:2] == (True, None)
+
+    after["tokens"][0]["level"] = 6
+    assert adapt.validate(original, candidate)[1] == 7
 
 
 def test_missing_embeddings_and_fixture_morphology_cannot_claim_validation(monkeypatch):
@@ -515,3 +530,34 @@ def test_explicit_selected_word_receives_a_mapping_even_below_automatic_threshol
     assert found == [('нәни','adj')]
     assert forbidden == {'нәни'} and 'нәни → кечкенә' in user
     assert '[…]' not in user
+
+
+def test_a_long_paragraph_without_blank_lines_is_cut_into_blocks_the_model_can_answer():
+    verse = "\n".join(f"Строка номер {i} в этой поэме, довольно длинная для теста." for i in range(20))
+    text = f"Кыска абзац.\n\n{verse}"
+    blocks = adapt._blocks(text)
+
+    assert len(blocks) > 2, "a 20-line poem must not be sent to the model as one block"
+    assert blocks[0].group() == "Кыска абзац."
+    assert all(text[b.start():b.end()] == b.group() for b in blocks), "glosses are placed by page offsets"
+    assert blocks[-1].end() == len(text), "the tail of the page must be adapted too"
+    assert all(len(b.group()) <= adapt.BLOCK_CHARS + 80 for b in blocks)
+
+
+def test_the_model_answer_keeps_the_line_structure_of_the_page():
+    assert adapt._fit_lines("Беренче.\n\nИкенче.\n\nӨченче.\n", "бер\nике\nөч") == "Беренче.\nИкенче.\nӨченче."
+    assert adapt._fit_lines("Бер юл\nикегә бүленгән", "бер юл гына") == "Бер юл икегә бүленгән"
+    assert adapt._fit_lines("Беренче.\n\nИкенче.", "бер\n\nике") == "Беренче.\n\nИкенче."
+
+
+def test_the_answer_budget_grows_with_the_text():
+    assert adapt._answer_tokens("кыска") == 512
+    assert adapt._answer_tokens("x" * 1400) > 1000
+    assert adapt._answer_tokens("x" * 100000) <= 4096
+
+
+def test_a_repeated_indefinite_ber_is_not_a_changed_number():
+    tokens = lambda *words: [token(w, pos="num", tags=["<num>"]) for w in words]
+    assert adapt._numbers("бер авыл", tokens("бер")) == adapt._numbers("бер авыл бар, бер генә", tokens("бер", "бер"))
+    assert adapt._numbers("ике", tokens("ике")) != adapt._numbers("өч", tokens("өч"))
+    assert adapt._numbers("42 китап", [])[0] != adapt._numbers("43 китап", [])[0]

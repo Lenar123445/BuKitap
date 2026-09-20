@@ -3,7 +3,7 @@ SHELL := /bin/bash
 PYTHON := .venv/bin/python
 PORT ?= 8001
 
-.PHONY: help start stop restart status health logs logs-ai ai-start ai-stop ai-restart models chat dev with_ai_token dev-deps test seed seed-dictionary seed-levels seed-lemmas seed-translations seed-simple seed-simple-candidates seed-download seed-corpus seed-stats backup rescue
+.PHONY: help start stop restart status health logs logs-ai ai-start ai-stop ai-restart models chat dev with_ai_token dev-deps test seed seed-dictionary seed-levels seed-simple seed-simple-candidates seed-download seed-corpus seed-stats backup rescue
 .PHONY: check-adaptation setup-ollama-tokenizer
 
 check-adaptation:
