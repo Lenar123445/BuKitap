@@ -2,8 +2,11 @@
 import json
 import random
 import time
+from app.account_schema import DEFAULT_GENRE
 from app.config import ROOT
 from app.db import get_db
+
+DEMO_GENRES = {"Китап белән бер көн": "everyday", "Урман сукмагы": "nature", "Әбинең бакчасы": "everyday"}
 
 
 def _question_values(doc_id: int, number: int, question: dict, now: int) -> tuple:
@@ -33,7 +36,7 @@ def _migrate_russian_questions(conn, books: list[dict], now: int) -> None:
                 continue
             # Only the bundled, unchanged stories receive this initial review.
             # Later admin moderation is preserved across application restarts.
-            conn.execute("UPDATE documents SET audience='all',content_rating='safe' WHERE id=?", (doc_id,))
+            conn.execute("UPDATE documents SET content_rating='safe' WHERE id=?", (doc_id,))
             for number, page in enumerate(book["pages"], 1):
                 for question in page["questions"]:
                     existing = conn.execute("""SELECT id,correct_id FROM quiz_questions
@@ -46,6 +49,16 @@ def _migrate_russian_questions(conn, books: list[dict], now: int) -> None:
                     else:
                         _insert_question(conn, doc_id, number, question, now)
     conn.execute("INSERT INTO app_meta VALUES('demo_russian_v2',?)", (str(now),))
+
+
+def _assign_demo_genres(conn, books: list[dict], now: int) -> None:
+    """One pass for rows seeded before genres existed; a later CLI change survives restarts."""
+    if conn.execute("SELECT 1 FROM app_meta WHERE key='demo_genres_v1'").fetchone():
+        return
+    for book in books:
+        conn.execute("UPDATE documents SET genre=? WHERE is_demo=1 AND title=?",
+                     (DEMO_GENRES.get(book["title"], DEFAULT_GENRE), book["title"]))
+    conn.execute("INSERT INTO app_meta VALUES('demo_genres_v1',?)", (str(now),))
 
 
 def seed_demo() -> None:
@@ -69,16 +82,19 @@ def seed_demo() -> None:
         books = json.loads((ROOT / "fixtures/demo_books.json").read_text())
         if conn.execute("SELECT 1 FROM app_meta WHERE key='demo_seed_v1'").fetchone():
             _migrate_russian_questions(conn, books, now)
+            _assign_demo_genres(conn, books, now)
             return
         for book in books:
             existing = conn.execute("SELECT id FROM documents WHERE is_demo=1 AND title=?", (book["title"],)).fetchone()
             if existing:
                 continue
-            doc_id = conn.execute("""INSERT INTO documents(title,description,source_type,page_count,is_demo,created_at,audience,content_rating)
-                VALUES(?,?,'text',?,1,?,'all','safe')""", (book["title"],book["description"],len(book["pages"]),now)).lastrowid
+            doc_id = conn.execute("""INSERT INTO documents(title,description,source_type,page_count,is_demo,created_at,content_rating,genre)
+                VALUES(?,?,'text',?,1,?,'safe',?)""", (book["title"],book["description"],len(book["pages"]),now,
+                                                    DEMO_GENRES.get(book["title"], DEFAULT_GENRE))).lastrowid
             for number, page in enumerate(book["pages"], 1):
                 conn.execute("INSERT INTO pages VALUES(?,?,?)", (doc_id,number,page["text"]))
                 for question in page["questions"]:
                     _insert_question(conn, doc_id, number, question, now)
         conn.execute("INSERT INTO app_meta VALUES('demo_seed_v1',?)", (str(now),))
         _migrate_russian_questions(conn, books, now)
+        _assign_demo_genres(conn, books, now)

@@ -31,16 +31,10 @@
                 </select><p class="muted account-help">Уровень можно изменить в профиле в любой момент.</p>
             </fieldset>
             <label class="field-label" for="register-birth-year">Год рождения</label>
-            <input class="form-control" type="number" id="register-birth-year" name="birth_year" required
+            <input class="form-control" type="number" id="register-birth-year" name="birth_year"
                 min="1900" max="{{ current_year|default(2026) }}" inputmode="numeric" placeholder="Например, 2001"
                 value="{{ birth_year|default('') }}">
-            <p class="muted account-help">Нужен для возрастных отметок: тексты 18+ открываются с 18 лет. Изменить год потом нельзя.</p>
-            <label class="field-label" for="register-audience">Кому подбираем чтение</label>
-            <select class="form-control" id="register-audience" name="audience">
-                <option value="children">Для детей — только проверенные истории</option>
-                <option value="adults" selected>Для взрослых</option>
-                <option value="seniors">Для старшего возраста</option>
-            </select>
+            <p class="muted account-help">Необязательно. Тексты 18+ открываются с 18 лет; без года они скрыты. Указать год можно позже в профиле, но изменить его потом нельзя.</p>
             {% endif %}
             {% if error %}<p
                 class="form-error" role="alert">{{ error }}</p>{% endif %}<button

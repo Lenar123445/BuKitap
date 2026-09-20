@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from app.db import get_db, init_db  # noqa: E402
 
 SEED = ROOT / "data/seeds/simple-groups.json"
+AUTO_SEED = ROOT / "data/seeds/simple-auto-approved.json"
 SOURCE = "simple-groups.json"
 MIRROR_SOURCE = "lexicon-level"
 
@@ -68,15 +70,18 @@ def upsert_simple(conn, lemma: str, pos: str, level: int, translation: str | Non
 
 
 def link(conn, hard: str, pos: str, hard_level: int, simple_id: int, simple: str, simple_level: int,
-         *, status: str, relation: str, confidence: float) -> bool:
+         *, status: str, relation: str, confidence: float, mapping_source: str = "editorial") -> bool:
+    """Only a human decision counts as review: an automatic approval links the words but claims nothing."""
     if conn.execute("SELECT 1 FROM lexicon WHERE lemma=? AND pos=?", (hard, pos)).fetchone() is None:
         return False
+    reviewed = status == "approved" and mapping_source in {"editorial", "cli"}
     conn.execute("""UPDATE lexicon SET level=CASE WHEN level_reviewed=1 AND ?='candidate' THEN level ELSE ? END,
-                    simple_word_id=?, mapping_status=?, mapping_relation=?,
-                    level_source=CASE WHEN ?='approved' THEN 'editorial' ELSE level_source END,
-                    level_reviewed=CASE WHEN ?='approved' THEN 1 ELSE level_reviewed END, updated_at=?
+                    simple_word_id=?, mapping_status=?, mapping_relation=?, mapping_source=?,
+                    level_source=CASE WHEN ? THEN 'editorial' ELSE level_source END,
+                    level_reviewed=CASE WHEN ? THEN 1 ELSE level_reviewed END, updated_at=?
                     WHERE lemma=? AND pos=?""",
-                 (status, hard_level, simple_id, status, relation, status, status, int(time.time()), hard, pos))
+                 (status, hard_level, simple_id, status, relation, mapping_source,
+                  int(reviewed), int(reviewed), int(time.time()), hard, pos))
     conn.execute("""INSERT INTO simplify(hard_lemma,pos,simple_lemma,level_drop,confidence,verified) VALUES(?,?,?,?,?,0)
                     ON CONFLICT(hard_lemma,pos,simple_lemma) DO UPDATE SET level_drop=excluded.level_drop,
                     confidence=MAX(simplify.confidence, excluded.confidence)""",
@@ -104,23 +109,78 @@ def seed_editorial(conn, data: dict) -> tuple[int, int, list[str]]:
     return words, links, skipped
 
 
+SENSE_SPLIT = re.compile(r"[;,/]")
+TATAR_TO_RUSSIAN = str.maketrans("әөүҗңһ", "аоужнх")
+
+
+def _senses(gloss: str) -> list[str]:
+    """A dictionary gloss carries several senses («идти; пойти»); a machine one usually carries one."""
+    return [part.strip().casefold() for part in SENSE_SPLIT.split(gloss or "") if len(part.strip()) > 1]
+
+
+def _usable_gloss(lemma: str, gloss: str | None) -> bool:
+    """A translation that merely repeats or transliterates the Tatar word proves no synonymy."""
+    value = (gloss or "").strip().casefold()
+    return len(value) > 1 and value not in {lemma.casefold(), lemma.casefold().translate(TATAR_TO_RUSSIAN)}
+
+
+def candidate_pairs(conn) -> list[dict]:
+    """Harder lemma and simple word that share a Russian sense: a candidate, never an approval.
+
+    The hard side must have a single sense, so that a link cannot be built on one meaning of a
+    polysemous word; the simple side may list several, because a dictionary entry usually does.
+    """
+    simple = {}
+    for row in conn.execute("""SELECT id,lemma,pos,level,translation_ru FROM simple_words
+                               WHERE translation_ru IS NOT NULL AND level <= 2
+                               ORDER BY level, lemma"""):
+        if not _usable_gloss(row["lemma"], row["translation_ru"]):
+            continue
+        for sense in _senses(row["translation_ru"]):
+            simple.setdefault((row["pos"], sense), row)
+    pairs = []
+    for row in conn.execute("""SELECT lemma,pos,level,translation_ru FROM lexicon
+                               WHERE simple_word_id IS NULL AND level >= 3
+                                 AND pos IN ('n','adj','adv','v') AND translation_ru IS NOT NULL
+                               ORDER BY level DESC, lemma"""):
+        senses = _senses(row["translation_ru"])
+        if len(senses) != 1 or not _usable_gloss(row["lemma"], row["translation_ru"]):
+            continue
+        target = simple.get((row["pos"], senses[0]))
+        if target is None or target["lemma"] == row["lemma"] or row["level"] - target["level"] < 1:
+            continue
+        pairs.append({"hard": row["lemma"], "pos": row["pos"], "hard_level": row["level"],
+                      "simple_id": target["id"], "simple": target["lemma"], "simple_level": target["level"],
+                      "gloss": senses[0]})
+    return pairs
+
+
 def seed_candidates(conn) -> int:
-    """Same gloss, same part of speech, harder lemma, not yet linked: a candidate, never an approval."""
-    # Only a clear drop (B1+ → A1/A2), one-sense glosses, and content words: names and function
-    # words share glosses for reasons that are not synonymy.
-    rows = conn.execute("""SELECT l.lemma AS hard, l.pos, l.level AS hard_level, s.id AS simple_id,
-                                  s.lemma AS simple, s.level AS simple_level
-                           FROM lexicon l JOIN simple_words s
-                             ON s.pos = l.pos AND s.translation_ru IS NOT NULL
-                            AND lower(trim(l.translation_ru)) = lower(trim(s.translation_ru))
-                           WHERE l.simple_word_id IS NULL AND l.lemma != s.lemma
-                             AND l.level >= 3 AND s.level <= 2
-                             AND instr(l.translation_ru, ';') = 0
-                             AND l.pos IN ('n', 'adj', 'adv', 'v')""").fetchall()
-    for row in rows:
-        link(conn, row["hard"], row["pos"], row["hard_level"], row["simple_id"], row["simple"], row["simple_level"],
-             status="candidate", relation="synonym", confidence=0.5)
-    return len(rows)
+    created = 0
+    for pair in candidate_pairs(conn):
+        if link(conn, pair["hard"], pair["pos"], pair["hard_level"], pair["simple_id"], pair["simple"],
+                pair["simple_level"], status="candidate", relation="synonym", confidence=0.5,
+                mapping_source="gloss-match"):
+            created += 1
+    return created
+
+
+def import_auto_approved(conn) -> int:
+    """Replay the LaBSE-approved links on a machine without the embedding model."""
+    if not AUTO_SEED.exists():
+        return 0
+    payload = json.loads(AUTO_SEED.read_text(encoding="utf-8"))
+    count = 0
+    for item in payload.get("links", []):
+        row = conn.execute("SELECT id,level FROM simple_words WHERE lemma=? AND pos=?",
+                           (item["simple"], item["pos"])).fetchone()
+        if row is None:
+            continue
+        if link(conn, item["hard"], item["pos"], item["hard_level"], row["id"], item["simple"],
+                row["level"], status="approved", relation=item.get("relation", "synonym"),
+                confidence=float(item.get("similarity", 0.8)), mapping_source="auto-labse"):
+            count += 1
+    return count
 
 
 def generate_candidates() -> int:

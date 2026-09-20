@@ -20,7 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import auth
-from app.account_schema import is_adult
+from app.account_schema import DEFAULT_GENRE, GENRES, is_adult, split_genres
 from app.config import ROOT, settings
 from app.db import get_db, init_db
 from app.demo import seed_demo
@@ -165,10 +165,6 @@ def accessible_document(doc_id: int, user: dict | None) -> dict:
         row = conn.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
     if not row or (not row["is_demo"] and (not user or row["owner_id"] != user["id"])):
         raise HTTPException(404, "Текст не найден или недоступен.")
-    if user and user.get("audience") == "children" and not (
-        row["content_rating"] == "safe" and row["audience"] in {"all", "children"}
-    ):
-        raise HTTPException(404, "Этот текст пока не доступен в детском режиме.")
     if row["content_rating"] == "mature" and not is_adult((user or {}).get("birth_year")):
         raise HTTPException(404, "Этот текст доступен только читателям старше 18 лет.")
     return dict(row)
@@ -231,25 +227,27 @@ async def page_data(doc_id: int, page_no: int, user: dict, quiz_jobs=None) -> di
                 quiz_completed=total > 0 and answered >= total and quiz_status not in {"preparing", "deferred"})
 
 
+def _demo_order(preferred: list[str]) -> tuple[str, list[str]]:
+    """Preferred genres first, then the stable id order; nothing is hidden by preference."""
+    if not preferred:
+        return "id", []
+    return f"CASE WHEN genre IN ({','.join('?' * len(preferred))}) THEN 0 ELSE 1 END,id", preferred
+
+
 @app.get("/", response_class=HTMLResponse)
-def library(request: Request, page: int = 1, audience: str | None = None):
+def library(request: Request, page: int = 1, genre: str | None = None):
     user = auth.current_user(request)
-    audience = audience or (user.get("audience", "adults") if user else "all")
-    if audience not in {"all", "children", "adults", "seniors"}:
-        audience = "all"
-    if user and user.get("audience") == "children":
-        audience = "children"
+    genre = genre if genre in GENRES else None
     condition, params = "1=1", []
-    if audience == "children":
-        condition = "content_rating='safe' AND audience IN ('all','children')"
-    elif audience != "all":
-        condition = "audience IN ('all',?)"
-        params = [audience]
+    if genre:
+        condition, params = "genre=?", [genre]
     if not is_adult(user.get("birth_year") if user else None):
         condition += " AND content_rating != 'mature'"
+    order, order_params = _demo_order(split_genres(user["genres"]) if user and not genre else [])
     page_size = 8
     with get_db() as conn:
-        demos = conn.execute(f"SELECT * FROM documents WHERE is_demo=1 AND {condition} ORDER BY id", params).fetchall()
+        demos = conn.execute(f"SELECT * FROM documents WHERE is_demo=1 AND {condition} ORDER BY {order}",
+                             [*params, *order_params]).fetchall()
         owner = user["id"] if user else -1
         total = conn.execute(f"SELECT COUNT(*) FROM documents WHERE is_demo=0 AND owner_id=? AND {condition}", [owner,*params]).fetchone()[0]
         pages = max(1, math.ceil(total / page_size))
@@ -257,7 +255,7 @@ def library(request: Request, page: int = 1, audience: str | None = None):
         uploads = conn.execute(f"""SELECT * FROM documents WHERE is_demo=0 AND owner_id=? AND {condition}
             ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?""", [owner,*params,page_size,(page-1)*page_size]).fetchall()
     return render(request,"library.html",docs=[dict(r) for r in [*demos,*uploads]],
-                  page=page,pages=pages,total=total,page_size=page_size,audience=audience,ocr_provider=settings.ocr_provider)
+                  page=page,pages=pages,total=total,page_size=page_size,genre=genre,genres=GENRES,ocr_provider=settings.ocr_provider)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -282,7 +280,7 @@ async def authenticate(request: Request, action: str):
     try:
         if action == "register":
             user = await run_in_threadpool(auth.register,request,str(form.get("login","")),str(form.get("password","")),
-                level=str(form.get("level","")),audience=str(form.get("audience","adults")),
+                level=str(form.get("level","")),
                 placement_mode=str(form.get("placement_mode","test")),birth_year=str(form.get("birth_year","")))
         else:
             user = await run_in_threadpool(auth.login_user,request,str(form.get("login","")),str(form.get("password","")))
@@ -325,11 +323,12 @@ async def upload_document(request: Request):
     from app.ingest import extract_pages
     auth.check_csrf(request)
     user = auth.ensure_user(request)
-    if user.get("audience") == "children":
-        raise HTTPException(403,"В детском режиме доступны только тексты с отметкой «для детей». Попросите взрослого загрузить новый рассказ.")
     form = await request.form(max_files=30,max_fields=8,max_part_size=settings.max_upload_mb * 1024 * 1024)
     files = form.getlist("files")
     title = str(form.get("title","")).strip()[:160]
+    genre = str(form.get("genre",DEFAULT_GENRE))
+    if genre not in GENRES:
+        genre = DEFAULT_GENRE
     ocr_provider = str(form.get("ocr_provider",settings.ocr_provider))
     if ocr_provider not in {"yandex", "tesseract"}:
         await form.close()
@@ -365,8 +364,8 @@ async def upload_document(request: Request):
         raise HTTPException(422,"За один раз можно загрузить до 100 страниц.")
     now = int(time.time())
     with get_db() as conn:
-        cursor = conn.execute("""INSERT INTO documents(owner_id,title,source_type,page_count,created_at)
-            VALUES(?,?,?,?,?)""", (user["id"],title or "Мой текст",source_type,len(pages),now))
+        cursor = conn.execute("""INSERT INTO documents(owner_id,title,source_type,page_count,created_at,genre)
+            VALUES(?,?,?,?,?,?)""", (user["id"],title or "Мой текст",source_type,len(pages),now,genre))
         doc_id = cursor.lastrowid
         conn.executemany("INSERT INTO pages VALUES(?,?,?)", [(doc_id,n,text) for n,text in enumerate(pages,1)])
     get_session(user["id"],doc_id)

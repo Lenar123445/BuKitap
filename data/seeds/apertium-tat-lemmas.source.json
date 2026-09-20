@@ -1,0 +1,9 @@
+{
+  "url": "https://raw.githubusercontent.com/apertium/apertium-tat/18fe9e45d5672d6f6113291197449e7522df1b3e/apertium-tat.tat.lexc",
+  "revision": "18fe9e45d5672d6f6113291197449e7522df1b3e",
+  "revision_date": "2021-07-20",
+  "source_sha256": "43438bc2710beae9472e1d5e09a2403793d0d059c48ff9a9e5c9100387716e73",
+  "license": "GPL-3.0",
+  "entries": 24175,
+  "note": "Content lemmas (n, v, adj, adv) of the monolingual lexc; names, numerals and multiword entries excluded."
+}

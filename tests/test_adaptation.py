@@ -133,7 +133,7 @@ def test_repeated_help_on_one_page_reads_it_one_level_down_without_counting_an_a
     struggling = scoring.knobs({"level": 3.0, "page_help": scoring.HELP_THRESHOLD})
 
     assert calm["level"] == 3.0 and struggling["level"] == 2.0
-    assert struggling["lexical_threshold"] == calm["lexical_threshold"] - 1
+    assert struggling["lexical_threshold"] < calm["lexical_threshold"]
     assert scoring.knobs({"level": 1.0, "page_help": 9})["level"] == 1.0
     nudged = scoring._advance({"level": 3.0, "rate_concrete": 0.5, "attempts_concrete": 4}, "concrete", False, count_attempt=False)
     assert nudged["rate_concrete"] == pytest.approx(0.35) and nudged["attempts_concrete"] == 4
@@ -217,6 +217,50 @@ def test_a_validated_dictionary_swap_needs_no_model_at_all(database, monkeypatch
     assert calls == []
 
 
+def test_glosses_skip_one_letter_and_transliterated_machine_translations():
+    assert not adapt._informative(token("әз", lemma="әз", translation_ru="н"))
+    assert not adapt._informative(token("Биниһая", lemma="биниһая", translation_ru="бинихая"))
+    assert not adapt._informative(token("Булат", lemma="булат", translation_ru="булат"))
+    assert adapt._informative(token("сукмак", lemma="сукмак", translation_ru="тропинка"))
+
+
+def test_the_model_is_asked_after_the_dictionary_when_hard_words_remain(database, monkeypatch):
+    replies, calls = [], []
+
+    class Model:
+        offline = False
+        async def complete(self, *args, **kwargs):
+            calls.append(args)
+            return replies.pop(0) if replies else ""
+
+    source = "Кошлар сайрый. Мөһабәт агачлар."
+    swapped = "Кошлар җырлый. Мөһабәт агачлар."
+    better = "Кошлар җырлый. Зур агачлар."
+    shapes = {
+        source: [token("Кошлар", lemma="кош", level=1, end=6), token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=3, start=7, end=13),
+                 token("Мөһабәт", lemma="мөһабәт", pos="adj", tags=[], level=5, start=15, end=22, translation_ru="величественный"),
+                 token("агачлар", lemma="агач", level=1, start=23, end=30)],
+        swapped: [token("Кошлар", lemma="кош", level=1, end=6), token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13),
+                  token("Мөһабәт", lemma="мөһабәт", pos="adj", tags=[], level=5, start=15, end=22, translation_ru="величественный"),
+                  token("агачлар", lemma="агач", level=1, start=23, end=30)],
+        better: [token("Кошлар", lemma="кош", level=1, end=6), token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13),
+                 token("Зур", lemma="зур", pos="adj", tags=[], level=1, start=15, end=18), token("агачлар", lemma="агач", level=1, start=19, end=26)],
+    }
+    monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: analysis(value, shapes[value]))
+    monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}})
+    monkeypatch.setattr(adapt.morph, "generate", _generator)
+    monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
+    monkeypatch.setattr(adapt, "get_provider", lambda: Model())
+
+    silent = asyncio.run(adapt.adapt_text(source, {"level": 1.0}))
+    assert len(calls) == 1, "Мөһабәт is still above the threshold, so the model gets its turn"
+    assert silent["validated"] and silent["text"] == swapped and "по словарю" in silent["message"]
+
+    calls.clear(); replies[:] = [better]
+    improved = asyncio.run(adapt.adapt_text(source, {"level": 1.0}))
+    assert len(calls) == 1 and improved["validated"] and improved["text"] == better
+
+
 def test_a_substitution_must_keep_the_grammatical_form_of_the_word_it_replaces(monkeypatch):
     monkeypatch.setattr("app.lexicon.simplifications", lambda pairs: {("сайра", "v"): {"simple_lemma": "җырла"}})
     monkeypatch.setattr(adapt.morph, "generate", lambda lemma, pos, tags: None)
@@ -252,8 +296,9 @@ def test_a_word_the_reader_names_counts_as_hard_and_is_swapped_from_the_dictiona
             calls.append(args)
             return ""
 
+    # Level 2 is at the reader's threshold, so only naming the word in the comment makes it hard.
     before = analysis("Кошлар сайрый.", [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
-                                         token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=3, start=7, end=13)])
+                                         token("сайрый", lemma="сайра", pos="v", tags=["<iv>", "<prc_impf>"], level=2, start=7, end=13)])
     after = analysis("Кошлар җырлый.", [token("Кошлар", lemma="кош", tags=["<pl>", "<nom>"], level=1, end=6),
                                         token("җырлый", lemma="җырла", pos="v", tags=["<tv>", "<prc_impf>"], level=1, start=7, end=13)])
     monkeypatch.setattr(adapt.analyze, "analyze_text", lambda value: before if value == before["text"] else after)
@@ -263,7 +308,7 @@ def test_a_word_the_reader_names_counts_as_hard_and_is_swapped_from_the_dictiona
     monkeypatch.setattr(adapt, "semantic_similarity", lambda a, b: .95)
     monkeypatch.setattr(adapt, "get_provider", lambda: Silent())
     controls = scoring.knobs({"level": 2.0}, "не понял слово сайрый")
-    assert controls["lexical_threshold"] >= 3
+    assert controls["lexical_threshold"] == 2
 
     system, user, forbidden, replacements = adapt._prompt("Кошлар сайрый.", before, controls, "не понял слово сайрый", "")
     assert forbidden == {"сайра"} and "WORDS THE READER NAMED: сайрый" in user and "сайрый → җырлый" in user

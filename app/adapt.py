@@ -209,10 +209,17 @@ def validate(original: str, candidate: str, forbidden: set[str] | None = None,
     return True, None, "Смысл и факты сохранены, сложность снижена."
 
 
+TATAR_TO_RUSSIAN = str.maketrans("әөүҗңһ", "аоужнх")
+
+
 def _informative(token: dict[str, Any]) -> bool:
-    """A gloss that repeats the word (a name parsed as a homonymous noun: Булат → булат) explains nothing."""
+    """A gloss that repeats the word explains nothing: a name parsed as a noun (Булат → булат), a machine
+    translation that gave up («әз → н») or merely transliterated the word (Биниһая → бинихая)."""
     translation = str(token.get("translation_ru") or "").strip().casefold()
-    return bool(translation) and translation not in {str(token.get("lemma") or "").casefold(), token["surface"].casefold()}
+    lemma = str(token.get("lemma") or "").casefold()
+    if len(translation) < 2:
+        return False
+    return translation not in {lemma, token["surface"].casefold(), lemma.translate(TATAR_TO_RUSSIAN)}
 
 
 def _hints(analysis: dict[str, Any], controls: dict[str, Any]) -> tuple[list[dict], list[dict]]:
@@ -336,12 +343,13 @@ def _prompt(text: str, analysis: dict[str, Any], controls: dict[str, Any], comme
     return system, user, forbidden, replacements
 
 
-async def _accept(result: dict[str, Any], candidate: str, controls: dict[str, Any], message: str) -> None:
+async def _accept(result: dict[str, Any], candidate: str, controls: dict[str, Any], message: str) -> dict[str, Any]:
     # Assemble rewritten offsets before marking the result validated.
     updated = await asyncio.to_thread(analyze.analyze_text, candidate)
     rewritten_glosses, rewritten_hints = await asyncio.to_thread(_hints, updated, controls)
     result.update(text=candidate, mode=controls["mode"], validated=True, fail_stage=None,
                   message=message, glosses=rewritten_glosses, morph_hints=rewritten_hints)
+    return updated
 
 
 async def adapt_text(text: str, state: dict[str, Any], comment: str = "", context: str = "",
@@ -364,24 +372,30 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
     system, user, forbidden = parts[:3]
     replacements = parts[3] if len(parts) > 3 else {}
     # Dictionary first: the sanctioned swaps, inflected by the generator, cost nothing and cannot
-    # invent words. The model is asked only when that is not enough or cannot be built safely.
+    # invent words. The model is asked when hard words remain; the dictionary version is then the floor.
     named = _mentioned(_tokens(analysis), comment)
+    floor = None
     if replacements and (not comment.strip() or (named and named <= set(replacements))):
         swapped = await asyncio.to_thread(_rule_candidate, text, _tokens(analysis), replacements)
         if swapped:
             valid, _, _ = await asyncio.to_thread(validate, text, swapped, forbidden, analysis, controls["lexical_threshold"])
             if valid:
-                await _accept(result, swapped, controls, "Слова заменены по словарю; смысл и факты сохранены.")
-                return result
+                updated = await _accept(result, swapped, controls, "Слова заменены по словарю; смысл и факты сохранены.")
+                if _difficulty_excess(_tokens(updated), controls["lexical_threshold"]) == 0:
+                    return result
+                floor = dict(result)
     provider = get_provider()
+    if floor is not None and getattr(provider, "offline", False):
+        return result
     try:
         # A single selection must also return before the browser's 90-second timeout.
         async with asyncio.timeout(SELECTION_GENERATION_TIMEOUT):
             for attempt in range(2):
                 candidate = await provider.complete(system, user, max_tokens=512, temperature=0.2 if attempt == 0 else 0.0)
                 if not candidate.strip():
-                    result["message"] = ("Модель не подключена — показан оригинал с подсказками." if provider.offline
-                                         else "Модель не предложила упрощение — показан оригинал с подсказками.")
+                    if floor is None:
+                        result["message"] = ("Модель не подключена — показан оригинал с подсказками." if provider.offline
+                                             else "Модель не предложила упрощение — показан оригинал с подсказками.")
                     break
                 valid, stage, message = await asyncio.to_thread(
                     validate, text, candidate, forbidden, analysis, controls["lexical_threshold"]
@@ -389,14 +403,16 @@ async def adapt_text(text: str, state: dict[str, Any], comment: str = "", contex
                 if valid:
                     await _accept(result, candidate, controls, message)
                     break
-                result.update(fail_stage=stage, message=message)
+                if floor is None:
+                    result.update(fail_stage=stage, message=message)
                 if stage == 5 and not await asyncio.to_thread(semantic_available):
                     # A second generation cannot repair missing infrastructure, and with a paid
                     # provider it would spend a second request on an equally doomed candidate.
                     break
                 system += f" The previous attempt was rejected: {message} Fix exactly that cause and keep every original fact."
     except TimeoutError:
-        result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
+        if floor is None:
+            result["message"] = "Упрощение заняло слишком много времени. Показан оригинал с подсказками."
     return result
 
 

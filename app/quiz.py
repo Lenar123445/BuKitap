@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import random
 import re
@@ -16,6 +17,9 @@ from .db import get_db
 from .llm.factory import get_provider
 from .llm.prompts import prompt
 
+
+logger = logging.getLogger("kitapbu")
+QUIZ_GENERATION_TIMEOUT = 100  # two model attempts must still fit the reader's wait
 
 QUIZ_SCHEMA = {
     "type": "object", "required": ["questions"], "additionalProperties": False,
@@ -142,11 +146,26 @@ def _cosine(left, right) -> float:
     return numerator / denominator if denominator else float("nan")
 
 
+def _quote_pattern(quote: str) -> re.Pattern | None:
+    """Verbatim up to typography: dashes, quotation marks and whitespace runs are interchangeable."""
+    words = quote.split()
+    if not words:
+        return None
+    pieces = []
+    for word in words:
+        pieces.append("".join("[-—–−]" if ch in "-—–−" else "[\"“”«»„]" if ch in "\"“”«»„" else re.escape(ch) for ch in word))
+    return re.compile(r"\s+".join(pieces))
+
+
 def _source_spans(quote: str, source: str) -> list[tuple[int, int]]:
-    """Use literal source text, not a model-generated paraphrase presented as evidence."""
-    if not quote:
+    """Use literal source text, not a model-generated paraphrase presented as evidence.
+
+    A verse copied with a space where the page has a line break, or a hyphen for a dash, is still a quote.
+    """
+    pattern = _quote_pattern(quote)
+    if pattern is None:
         return []
-    return [(match.start(), match.end()) for match in re.finditer(re.escape(quote), source)
+    return [(match.start(), match.end()) for match in pattern.finditer(source)
             if (match.start() == 0 or not (source[match.start() - 1].isalnum() and quote[0].isalnum()))
             and (match.end() == len(source) or not (source[match.end()].isalnum() and quote[-1].isalnum()))]
 
@@ -166,79 +185,95 @@ def _dictionary_answers(answer_quote: str, page_analysis: dict[str, Any]) -> set
     return translations
 
 
-def validate_question(question: Any, page_analysis: dict[str, Any]) -> dict[str, Any] | None:
+def _check_question(question: Any, page_analysis: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
     """Require literal source evidence and a semantically supported Russian answer.
 
     Evidence and translations reduce hallucinations; embeddings are a confidence
     filter, not a formal proof of a model's interpretation of the question.
     """
     if not isinstance(question, dict) or question.get("axis") not in ("concrete", "gist"):
-        return None
+        return None, "malformed question object"
     options = question.get("options")
     if not isinstance(options, list) or len(options) != 4:
-        return None
+        return None, "exactly four options are required"
     if not all(isinstance(o, dict) and isinstance(o.get("text"), str) and isinstance(o.get("id"), str)
                and o["id"] and o["text"].strip() for o in options):
-        return None
+        return None, "every option needs id and text"
     ids = [o["id"] for o in options]
     if set(ids) != set("abcd") or question.get("correct_id") not in ids:
-        return None
+        return None, "option ids must be a, b, c, d and correct_id one of them"
     if len({_normalize(o["text"]) for o in options}) != 4:
-        return None
+        return None, "options must be four different texts"
     if not isinstance(question.get("prompt"), str) or not 1 <= len(question["prompt"].strip()) <= 400:
-        return None
+        return None, "prompt missing or too long"
     if not isinstance(question.get("explanation"), str) or not 1 <= len(question["explanation"].strip()) <= 600:
-        return None
+        return None, "explanation missing or too long"
     source = page_analysis.get("text", "")
     evidence = question.get("evidence_quote")
     answer_quote = question.get("answer_quote")
     if (not isinstance(source, str) or not isinstance(evidence, str) or not evidence.strip()
             or not _source_spans(evidence, source) or len(evidence) > 800
             or not isinstance(answer_quote, str)):
-        return None
+        return None, "evidence_quote must be one sentence copied verbatim from the source"
     if not _russian_text(question["prompt"], source=source) or not _russian_text(question["explanation"], source=source):
-        return None
+        return None, "prompt and explanation must be in Russian, not Tatar"
     if not re.search(r"\b(кто|кого|кому|кем|что|чем|чего|где|куда|откуда|когда|почему|зачем|как|како\w*|сколько|о\s+чём|выберите|определите)\b",
                      question["prompt"].casefold()):
-        return None
+        return None, "prompt must be a Russian question (кто, что, где, почему, как…)"
     texts = [o["text"].strip() for o in options]
     if any(len(text) > 240 or not _russian_text(text, source=source, number_allowed=True) for text in texts):
-        return None
+        return None, "all four options must be in Russian, not Tatar"
     correct_idx = ids.index(question["correct_id"])
     if question["axis"] == "concrete":
         if not answer_quote.strip() or len(answer_quote) > 240 or not _source_spans(answer_quote, evidence):
-            return None
+            return None, "answer_quote must be a Tatar phrase copied from evidence_quote"
         support = answer_quote
     else:
         support = evidence
     vectors = embedding_vectors(texts + [support])
     if vectors is None or len(vectors) != 5:
-        return None
+        return None, "semantic check unavailable"
     similarities = [_cosine(vectors[4], vector) for vector in vectors[:4]]
     if not all(math.isfinite(value) for value in similarities):
-        return None
+        return None, "semantic check unavailable"
     dictionary_answers = _dictionary_answers(answer_quote, page_analysis) if question["axis"] == "concrete" else set()
     dictionary_matches = [idx for idx, value in enumerate(texts) if _normalize(value) in dictionary_answers]
     if dictionary_matches:
         if dictionary_matches != [correct_idx]:
-            return None
+            return None, "the correct option must be the translation of answer_quote"
     else:
-        threshold = 0.55 if question["axis"] == "concrete" else 0.4
+        # Cross-lingual LaBSE puts a Russian summary of a Tatar sentence at 0.15–0.4 whatever its truth,
+        # so for gist the embedding can only rank the options: the correct one must lead, and clearly.
+        concrete = question["axis"] == "concrete"
+        threshold, margin = (0.55, 0.06) if concrete else (0.15, 0.02)
         others = [value for idx, value in enumerate(similarities) if idx != correct_idx]
-        if similarities[correct_idx] < threshold or similarities[correct_idx] - max(others) < 0.06:
-            return None
+        if similarities[correct_idx] < threshold or similarities[correct_idx] - max(others) < margin:
+            return None, "the correct option is not supported by the quote clearly better than the distractors"
     for idx, vector in enumerate(vectors[:4]):
         if idx == correct_idx:
             continue
         cosine = _cosine(vectors[correct_idx], vector)
         if not math.isfinite(cosine) or cosine >= 0.9:
-            return None
+            return None, "a distractor is too close in meaning to the correct option"
     shuffled = [{"id": o["id"], "text": o["text"].strip()} for o in options]
     random.SystemRandom().shuffle(shuffled)
     return {"axis": question["axis"], "prompt": question["prompt"].strip(), "options": shuffled,
             "correct_id": question["correct_id"],
             "explanation": f"{question['explanation'].strip()} В тексте: «{evidence}»",
-            "generated_by": "llm"}
+            "generated_by": "llm"}, None
+
+
+def validate_question(question: Any, page_analysis: dict[str, Any]) -> dict[str, Any] | None:
+    return _check_question(question, page_analysis)[0]
+
+
+def _candidates(response: str) -> list[dict[str, Any]]:
+    try:
+        payload = json.loads(response)
+    except (ValueError, TypeError):
+        return []
+    questions = payload.get("questions", []) if isinstance(payload, dict) else []
+    return [q for q in questions if isinstance(q, dict)][:6] if isinstance(questions, list) else []
 
 
 async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
@@ -259,20 +294,24 @@ async def ensure_questions(doc_id: int, page_no: int) -> list[dict[str, Any]]:
             await asyncio.to_thread(_store_questions, doc_id, page_no, [grammar])
     if not {"concrete", "gist"}.issubset(existing_axes):
         system = prompt("quiz")
+        user = f"Source text:\n{page['raw_text']}"
         try:
-            async with asyncio.timeout(60):
-                response = await get_provider().complete(system, f"Source text:\n{page['raw_text']}", max_tokens=1024,
-                                                         temperature=0.2, json_schema=QUIZ_SCHEMA)
-                try:
-                    payload = json.loads(response)
-                except (ValueError, TypeError):
-                    payload = {}
-                candidates = payload.get("questions", []) if isinstance(payload, dict) else []
-                if isinstance(candidates, list):
-                    for candidate in candidates[:6]:
-                        question = await asyncio.to_thread(validate_question, candidate, analysis)
-                        if question and question["axis"] not in existing_axes and not any(q["axis"] == question["axis"] for q in new):
+            async with asyncio.timeout(QUIZ_GENERATION_TIMEOUT):
+                for attempt in range(2):
+                    response = await get_provider().complete(system, user, max_tokens=1024,
+                                                             temperature=0.2 if attempt == 0 else 0.0, json_schema=QUIZ_SCHEMA)
+                    reasons = []
+                    for candidate in _candidates(response):
+                        question, reason = await asyncio.to_thread(_check_question, candidate, analysis)
+                        if question is None:
+                            reasons.append(f"{candidate.get('axis', '?')}: {reason}")
+                        elif question["axis"] not in existing_axes and not any(q["axis"] == question["axis"] for q in new):
                             new.append(question)
+                    if not response.strip() or {"concrete", "gist"} <= existing_axes | {q["axis"] for q in new}:
+                        break
+                    logger.info("Quiz attempt %d for %s/%s rejected: %s", attempt + 1, doc_id, page_no, "; ".join(reasons) or "no questions")
+                    system += (" The previous attempt was rejected: " + ("; ".join(dict.fromkeys(reasons)) or "no valid questions") +
+                               ". Fix exactly that. Remember: prompt, options and explanation in Russian; quotes copied verbatim.")
         except TimeoutError:
             pass  # The deterministic grammar question remains available.
     return await asyncio.to_thread(_store_questions, doc_id, page_no, new)

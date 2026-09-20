@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mark texts with a reader group and the 18+ rating from the command line; there is no web admin."""
+"""Mark texts with a genre and the 18+ rating from the command line; there is no web admin."""
 import argparse
 from pathlib import Path
 import sys
@@ -7,7 +7,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.account_schema import AUDIENCES
+from app.account_schema import GENRES
 from app.db import get_db, init_db
 
 RATINGS = ("unreviewed", "safe", "mature")
@@ -43,16 +43,39 @@ def lexicon_command(parser, args) -> int:
     return 0
 
 
+def document_command(parser, args) -> int:
+    with get_db() as conn:
+        if args.command == "list":
+            for row in conn.execute("SELECT id,title,is_demo,genre,content_rating,page_count FROM documents ORDER BY id"):
+                if row["is_demo"] and not args.all:
+                    continue
+                print(f"{row['id']:>4}  {row['content_rating']:<10} {row['genre']:<10} {row['page_count']:>3} стр.  {row['title']}")
+            return 0
+        if not conn.execute("SELECT 1 FROM documents WHERE id=?", (args.doc_id,)).fetchone():
+            parser.error(f"Текст {args.doc_id} не найден.")
+        if args.command == "mark":
+            column, value, action = "content_rating", args.rating, "cli_document_moderation"
+        else:
+            column, value, action = "genre", args.genre, "cli_document_genre"
+        conn.execute(f"UPDATE documents SET {column}=? WHERE id=?", (value, args.doc_id))
+        conn.execute("INSERT INTO admin_events(actor_id,action,subject,created_at) VALUES(NULL,?,?,?)",
+                     (action, f"{args.doc_id}: {value}", int(time.time())))
+    print(f"Текст {args.doc_id}: {column}={value}. Изменение действует сразу.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Модерация KITAPBU: отметки текстов и связи «сложное → простое»")
     commands = parser.add_subparsers(dest="command", required=True)
-    listing = commands.add_parser("list", help="показать тексты и их отметки")
+    listing = commands.add_parser("list", help="показать тексты, их жанр и отметку")
     listing.add_argument("--all", action="store_true", help="включая демо-истории")
-    mark = commands.add_parser("mark", help="поставить отметку тексту")
+    mark = commands.add_parser("mark", help="поставить возрастную отметку тексту")
     mark.add_argument("doc_id", type=int)
     mark.add_argument("--rating", choices=RATINGS, required=True,
-                      help="unreviewed — не проверен; safe — можно детям; mature — только 18+")
-    mark.add_argument("--audience", choices=(*AUDIENCES, "all"), help="читательская группа; по умолчанию не меняется")
+                      help="unreviewed — не проверен; safe — общий доступ; mature — только 18+")
+    genre = commands.add_parser("genre", help="назначить тексту жанр")
+    genre.add_argument("doc_id", type=int)
+    genre.add_argument("genre", choices=tuple(GENRES), help="жанр из списка GENRES")
     lexicon = commands.add_parser("lexicon", help="связи «сложное → простое»: очередь кандидатов и их подтверждение")
     lexicon.add_argument("action", choices=("candidates", "approve", "reject"))
     lexicon.add_argument("lemma", nargs="?")
@@ -62,24 +85,7 @@ def main() -> int:
     init_db()
     if args.command == "lexicon":
         return lexicon_command(parser, args)
-    with get_db() as conn:
-        if args.command == "list":
-            for row in conn.execute("SELECT id,title,is_demo,audience,content_rating,page_count FROM documents ORDER BY id"):
-                if row["is_demo"] and not args.all:
-                    continue
-                print(f"{row['id']:>4}  {row['content_rating']:<10} {row['audience']:<9} {row['page_count']:>3} стр.  {row['title']}")
-            return 0
-        if args.audience == "children" and args.rating == "mature":
-            parser.error("Текст 18+ нельзя отнести к детской группе.")
-        row = conn.execute("SELECT id,audience FROM documents WHERE id=?", (args.doc_id,)).fetchone()
-        if not row:
-            parser.error(f"Текст {args.doc_id} не найден.")
-        audience = args.audience or row["audience"]
-        conn.execute("UPDATE documents SET content_rating=?,audience=? WHERE id=?", (args.rating, audience, args.doc_id))
-        conn.execute("INSERT INTO admin_events(actor_id,action,subject,created_at) VALUES(NULL,'cli_document_moderation',?,?)",
-                     (f"{args.doc_id}: {audience}/{args.rating}", int(time.time())))
-    print(f"Текст {args.doc_id}: {audience}/{args.rating}. Изменение действует сразу.")
-    return 0
+    return document_command(parser, args)
 
 
 if __name__ == "__main__":
